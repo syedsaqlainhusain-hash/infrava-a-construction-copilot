@@ -1,0 +1,56 @@
+# Decisions log
+
+Decisions made while planning Infrava. **Where this file disagrees with `product-brief.md` or `mvp-blueprint.md`, this file wins** (those two were written first, as "Construction Copilot").
+
+## 2026-12-11
+
+### Name and positioning
+- Product name: **Infrava**. Tagline: **Every site, under control.**
+- First market: mid-size contractors, EPC firms, developers and QS firms in India.
+- Wedge: "We stop material leakage on site, proven against your own BOQ" — plus cited answers from project documents and daily reports from WhatsApp.
+- Avoid "AI operating system for construction" as the headline: a competitor (Powerplay) already uses it.
+
+### MVP scope (changed from the blueprint)
+- MVP agents: **Document Intelligence**, **Daily Site Report**, **Material Reconciliation**, plus the **Coordinator**.
+- The blueprint's Agent 3 (RFIs and submittals) moves to a later phase. Its workflow and prompts in `mvp-blueprint.md` stay as the reference for when we build it.
+- Later phases (from the founder's original plan): BOQ & cost intelligence (budget vs actual), quality & safety checklists, management intelligence, drawing comparison, computer vision, predictive delays, procurement recommendations.
+- "Extract quantities" in v1 means **from BOQ spreadsheets only**. Quantity take-off from 2D drawings is out of scope.
+
+### Material reconciliation method
+- Theoretical consumption = work done (from daily reports) x consumption norm per activity.
+- Actual consumption = opening stock + received - closing stock (or issued, when stock isn't counted).
+- Variance beyond tolerance (default +/-3%) is flagged as excess (possible wastage) or shortfall (check measurement).
+- Norms come from the company's mix designs, CPWD analysis of rates, or company standards — stored per project in `consumption_norms`. `EXAMPLE_NORMS` in code are placeholders only.
+- Site data capture is essential: WhatsApp/voice updates, photos of delivery challans (OCR), daily material issue entries by the store keeper.
+
+### Architecture rules (from review of the founder's plan)
+- LangGraph supervisor/coordinator + specialist agents. Calculations, BOQ maths and analysis are **Python tools**, not agents.
+- Validation is mostly code: every citation must match a retrieved chunk; every number is recomputed in code.
+- Human approval (LangGraph interrupt) for outgoing reports, budget changes and procurement actions.
+
+### Stack: open source first (replaces the blueprint's stack table)
+| Layer | Choice |
+| --- | --- |
+| Backend | Python, FastAPI, Pydantic, LangGraph (LangChain only where useful) |
+| LLMs | Groq API, OpenAI-compatible, behind `app/llm.py`: `llama-3.1-8b-instant` (routing), `openai/gpt-oss-20b` (extraction), `openai/gpt-oss-120b` (writing, review). Qwen on Groq is preview-only, so not used in production. Later: self-hosted Qwen via vLLM by changing `LLM_BASE_URL` |
+| Speech to text | Groq `whisper-large-v3`; benchmark against Sarvam on real Hindi/Hinglish site audio before the pilot |
+| Vision (title blocks, site photos) | Self-hosted Qwen vision-language model (Groq doesn't document vision support) |
+| Embeddings | bge-m3, self-hosted |
+| Documents | pypdf, Docling (no PyMuPDF: AGPL) |
+| Database | PostgreSQL 16 + pgvector (self-hosted or self-hosted Supabase) |
+| Queue | Celery + Valkey (not Redis: licence) |
+| Auth | Keycloak or Supabase Auth |
+| Tracing | Langfuse, self-hosted (not LangSmith) |
+| Frontend | Next.js, TypeScript, Tailwind, shadcn/ui |
+| Hosting | Docker. Render/Vercel have no India region; prefer a Mumbai region host if customers need data in India |
+
+### API keys
+- Required: `GROQ_API_KEY`, WhatsApp Cloud API token, email (SMTP) credentials.
+- Everything else self-hosted, no keys.
+- Never commit `.env`. If a paid LLM API is used for customer documents, use only tiers that don't train on inputs.
+
+### Open questions
+- Which 2-3 pilot customers, and their report template, BOQ and past WhatsApp exports.
+- WhatsApp Business API vs own mobile app for site input.
+- Pricing: per project, per site or per user.
+- Hosting region and data-residency commitments.

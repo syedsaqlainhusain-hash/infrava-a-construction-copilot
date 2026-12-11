@@ -1,0 +1,65 @@
+# Infrava
+
+**Every site, under control.**
+
+Infrava is an agentic AI copilot for construction companies. A team of AI agents reads your drawings, BOQs and specs, turns site WhatsApp messages into daily progress reports, and catches material losses before they eat your margin — while your engineers approve every decision that matters.
+
+## What it does (MVP)
+
+| Agent | What it does |
+| --- | --- |
+| **Document Intelligence** | Answers questions from drawings, specs, BOQs and contracts, citing document, revision, page and clause |
+| **Daily Site Report** | Turns voice notes, photos and messages from site into the company's daily progress report, compared with plan |
+| **Material Reconciliation** | Compares material issued (cement, steel, sand, aggregate) with what the work done should have consumed, and flags unusual wastage |
+
+A **Coordinator** routes every incoming message to the right agent. Agents draft; people approve. All quantities and costs are calculated in Python, never by the language model.
+
+## Stack (open-source first)
+
+- **Backend:** Python 3.12+, FastAPI, LangGraph
+- **Models:** Groq API (`gpt-oss-120b`, `gpt-oss-20b`, `llama-3.1-8b-instant`, `whisper-large-v3`), behind one adapter so models can be swapped for self-hosted Qwen later
+- **Data:** PostgreSQL 16 + pgvector, Valkey (Redis-compatible), Celery
+- **Documents:** Docling, pypdf, bge-m3 embeddings
+- **Frontend:** Next.js, TypeScript, Tailwind, shadcn/ui (to be scaffolded)
+- **Tracing:** Langfuse (self-hosted)
+
+## Quick start
+
+```bash
+# 1. Start Postgres (with pgvector) and Valkey
+docker compose up -d
+
+# 2. Backend
+cd backend
+python -m venv .venv
+# Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
+pip install -e ".[dev]"
+cp ../.env.example ../.env   # then fill in GROQ_API_KEY
+uvicorn app.main:app --reload
+
+# 3. Tests
+pytest
+```
+
+Open http://localhost:8000/docs for the API.
+
+## Project layout
+
+```
+infrava/
+├── CLAUDE.md              # Context and rules for Claude Code
+├── docker-compose.yml     # Postgres + pgvector, Valkey
+├── .env.example           # All keys and settings
+├── docs/                  # Product brief and architecture notes
+├── backend/
+│   ├── app/
+│   │   ├── main.py        # FastAPI app
+│   │   ├── config.py      # Settings from .env
+│   │   ├── llm.py         # Model adapter (Groq today, Qwen later)
+│   │   ├── api/           # Routes: health, chat, WhatsApp webhook
+│   │   ├── agents/        # Coordinator, prompts, LangGraph workflow
+│   │   ├── tools/         # Deterministic tools (material calculations)
+│   │   └── db/schema.sql  # Database schema
+│   └── tests/
+└── frontend/              # Next.js app (next step)
+```
