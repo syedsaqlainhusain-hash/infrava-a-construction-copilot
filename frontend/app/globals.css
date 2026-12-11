@@ -1,0 +1,313 @@
+@import "tailwindcss";
+
+/* ============================================================
+   Infrava design tokens
+   Dark-first. Graphite base, brass primary, teal + indigo data
+   accents. Every surface is a step on one ramp so gradients
+   between them stay smooth.
+   ============================================================ */
+
+:root {
+  /* Ink ramp — cool graphite with a faint blue-green undertone */
+  --ink-990: #05080b;
+  --ink-950: #070b10;
+  --ink-900: #0a0f15;
+  --ink-850: #0e141c;
+  --ink-800: #121a24;
+  --ink-750: #17202c;
+  --ink-700: #1d2733;
+  --ink-600: #27333f;
+  --ink-500: #3a4756;
+
+  /* Type */
+  --paper: #eef3f7;
+  --paper-dim: #9fb0c0;
+  --paper-faint: #6b7d90;
+
+  /* Accents */
+  --brass-300: #ffdfa8;
+  --brass-400: #f5c678;
+  --brass-500: #e9ab4e;
+  --brass-600: #c9872c;
+  --brass-700: #9c651d;
+
+  --teal-400: #6fdcc8;
+  --teal-500: #3fc3ae;
+  --teal-600: #27937f;
+
+  --indigo-400: #93a0fb;
+  --indigo-500: #6f80f5;
+  --indigo-600: #4f5bd0;
+
+  --rose-400: #f58a94;
+  --rose-500: #e9616f;
+
+  /* Semantic */
+  --background: var(--ink-950);
+  --foreground: var(--paper);
+  --surface: color-mix(in oklab, var(--ink-850) 92%, var(--indigo-500) 8%);
+  --surface-2: color-mix(in oklab, var(--ink-800) 92%, var(--indigo-500) 8%);
+  --surface-3: var(--ink-750);
+  --border: color-mix(in oklab, var(--ink-600) 85%, var(--paper) 15%);
+  --border-soft: color-mix(in oklab, var(--ink-700) 88%, var(--paper) 12%);
+  --primary: var(--brass-500);
+  --primary-strong: var(--brass-600);
+  --primary-foreground: #1a1206;
+  --ring: color-mix(in oklab, var(--brass-500) 60%, transparent);
+
+  /* ---- data visualisation ----
+     Chart marks need their own darker steps: the accent colours above are
+     tuned for text and icons, which sit outside the OKLCH L 0.48-0.70 band
+     that mark fills must stay inside on a dark surface. This fixed order was
+     checked with the palette validator (lightness band, chroma floor, CVD
+     separation, normal-vision floor and contrast all pass on --surface-2).
+     Assign in order; never cycle, never reorder per chart. */
+  --viz-1: #6f80f5; /* indigo  */
+  --viz-2: #2fa893; /* teal    */
+  --viz-3: #c9872c; /* brass   */
+  --viz-4: #d8588f; /* magenta */
+
+  /* Status is a separate, reserved palette and always ships with an icon and
+     a word, never colour alone. */
+  --status-good: #2fa893;
+  --status-warning: #c9872c;
+  --status-critical: #d8485f;
+  --viz-track: color-mix(in oklab, var(--ink-700) 80%, var(--paper) 6%);
+  --viz-grid: color-mix(in oklab, var(--ink-600) 70%, transparent);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+
+  --color-ink-990: var(--ink-990);
+  --color-ink-950: var(--ink-950);
+  --color-ink-900: var(--ink-900);
+  --color-ink-850: var(--ink-850);
+  --color-ink-800: var(--ink-800);
+  --color-ink-750: var(--ink-750);
+  --color-ink-700: var(--ink-700);
+  --color-ink-600: var(--ink-600);
+  --color-ink-500: var(--ink-500);
+
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--border);
+  --color-line-soft: var(--border-soft);
+
+  --color-paper: var(--paper);
+  --color-dim: var(--paper-dim);
+  --color-faint: var(--paper-faint);
+
+  --color-brass-300: var(--brass-300);
+  --color-brass-400: var(--brass-400);
+  --color-brass: var(--brass-500);
+  --color-brass-600: var(--brass-600);
+  --color-brass-700: var(--brass-700);
+
+  --color-teal-400: var(--teal-400);
+  --color-teal: var(--teal-500);
+  --color-teal-600: var(--teal-600);
+
+  --color-indigo-400: var(--indigo-400);
+  --color-indigo: var(--indigo-500);
+  --color-indigo-600: var(--indigo-600);
+
+  --color-rose-400: var(--rose-400);
+  --color-rose: var(--rose-500);
+
+  --color-viz-1: var(--viz-1);
+  --color-viz-2: var(--viz-2);
+  --color-viz-3: var(--viz-3);
+  --color-viz-4: var(--viz-4);
+  --color-status-good: var(--status-good);
+  --color-status-warning: var(--status-warning);
+  --color-status-critical: var(--status-critical);
+  --color-viz-track: var(--viz-track);
+  --color-viz-grid: var(--viz-grid);
+
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+
+  --font-sans: var(--font-inter);
+  --font-display: var(--font-sora);
+  --font-mono: var(--font-mono-jb);
+
+  --radius-xs: 0.375rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.375rem;
+  --radius-2xl: 1.75rem;
+
+  --shadow-lift: 0 1px 0 0 rgb(255 255 255 / 0.04) inset, 0 18px 40px -24px rgb(0 0 0 / 0.75);
+  --shadow-glow: 0 0 0 1px color-mix(in oklab, var(--brass-500) 28%, transparent),
+    0 12px 48px -20px color-mix(in oklab, var(--brass-500) 45%, transparent);
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --animate-drift: drift 18s ease-in-out infinite;
+  --animate-sheen: sheen 7s linear infinite;
+  --animate-pulse-soft: pulse-soft 3.2s ease-in-out infinite;
+  --animate-rise: rise 0.7s var(--ease-out-soft) both;
+}
+
+@keyframes drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(2%, -3%, 0) scale(1.06);
+  }
+}
+
+@keyframes sheen {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@layer base {
+  * {
+    border-color: var(--border-soft);
+  }
+
+  html {
+    color-scheme: dark;
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-sora), var(--font-inter), sans-serif;
+    letter-spacing: -0.022em;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--brass-500) 35%, transparent);
+    color: var(--paper);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--ink-700);
+    border: 3px solid transparent;
+    background-clip: content-box;
+    border-radius: 99px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--ink-600);
+    background-clip: content-box;
+  }
+
+  canvas {
+    touch-action: pan-y;
+  }
+}
+
+/* ---------- utilities ---------- */
+
+@utility text-gradient {
+  background-image: linear-gradient(
+    100deg,
+    var(--indigo-400) 0%,
+    var(--teal-400) 42%,
+    var(--brass-400) 78%,
+    var(--brass-300) 100%
+  );
+  background-clip: text;
+  color: transparent;
+}
+
+@utility surface-card {
+  background-image: linear-gradient(
+    168deg,
+    color-mix(in oklab, var(--surface-2) 96%, var(--paper) 4%) 0%,
+    var(--surface) 55%,
+    color-mix(in oklab, var(--ink-900) 85%, var(--indigo-600) 15%) 100%
+  );
+  border: 1px solid var(--border-soft);
+  box-shadow: var(--shadow-lift);
+}
+
+@utility glass {
+  background-color: color-mix(in oklab, var(--ink-900) 62%, transparent);
+  backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid color-mix(in oklab, var(--paper) 9%, transparent);
+}
+
+@utility hairline-top {
+  position: relative;
+}
+
+@utility grid-blueprint {
+  background-image: linear-gradient(
+      color-mix(in oklab, var(--paper) 4%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(90deg, color-mix(in oklab, var(--paper) 4%, transparent) 1px, transparent 1px);
+  background-size: 54px 54px;
+}
+
+@utility focus-ring {
+  outline: none;
+  &:focus-visible {
+    box-shadow:
+      0 0 0 2px var(--background),
+      0 0 0 4px var(--ring);
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono-jb), ui-monospace, monospace;
+}

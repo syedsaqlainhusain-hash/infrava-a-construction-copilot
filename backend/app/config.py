@@ -14,6 +14,13 @@ class Settings(BaseSettings):
     app_name: str = "Infrava"
     tagline: str = "Every site, under control."
 
+    # Web app origins allowed to call this API (comma-separated in .env)
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
     # Models (OpenAI-compatible endpoint: Groq today, self-hosted Qwen/vLLM later)
     groq_api_key: str = ""
     llm_base_url: str = "https://api.groq.com/openai/v1"
