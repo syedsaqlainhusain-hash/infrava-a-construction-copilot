@@ -1,0 +1,39 @@
+"""Settings loaded from the environment / .env file."""
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=ROOT_ENV, extra="ignore")
+
+    app_name: str = "Infrava"
+    tagline: str = "Every site, under control."
+
+    # Models (OpenAI-compatible endpoint: Groq today, self-hosted Qwen/vLLM later)
+    groq_api_key: str = ""
+    llm_base_url: str = "https://api.groq.com/openai/v1"
+    model_router: str = "llama-3.1-8b-instant"
+    model_extractor: str = "openai/gpt-oss-20b"
+    model_writer: str = "openai/gpt-oss-120b"
+    model_reviewer: str = "openai/gpt-oss-120b"
+    model_stt: str = "whisper-large-v3"
+
+    # Data
+    database_url: str = "postgresql://infrava:infrava@localhost:5432/infrava"
+    valkey_url: str = "redis://localhost:6379/0"
+
+    # WhatsApp Cloud API
+    whatsapp_token: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_verify_token: str = "change-me"
+    whatsapp_app_secret: str = ""
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
