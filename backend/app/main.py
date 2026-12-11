@@ -1,8 +1,10 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.routes import router
 from app.config import get_settings
+from app.llm import LLMError
 
 settings = get_settings()
 
@@ -19,5 +21,18 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(LLMError)
+def llm_error_handler(request: Request, exc: LLMError) -> JSONResponse:
+    """A model that is unreachable or misconfigured is not a server bug.
+
+    503 tells the caller the service is temporarily unusable and that retrying
+    later may work, which is what an unset key or a provider outage means. The
+    message is the one the adapter raised, so an operator sees what to fix
+    instead of a bare "Internal Server Error".
+    """
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
+
 
 app.include_router(router)

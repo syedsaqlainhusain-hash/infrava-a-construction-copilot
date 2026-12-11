@@ -62,3 +62,20 @@ def test_graph_routes_material_entry():
     )
     assert out["route"]["intent"] == "material_entry"
     assert "material agent" in out["reply"]
+
+
+def test_llm_failure_is_503_not_500(monkeypatch):
+    """An unreachable or unconfigured model must not look like a server crash.
+
+    Patched at the adapter rather than relying on GROQ_API_KEY being unset, so
+    the test gives the same result on a machine that does have a key.
+    """
+    import app.llm as llm
+
+    def boom(*args, **kwargs):
+        raise llm.LLMError("GROQ_API_KEY is not set.")
+
+    monkeypatch.setattr(llm, "chat", boom)
+    resp = client.post("/chat", json={"message": "slab thickness?"})
+    assert resp.status_code == 503
+    assert "GROQ_API_KEY" in resp.json()["detail"]
