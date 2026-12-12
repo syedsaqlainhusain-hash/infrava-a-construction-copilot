@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://infrava:infrava@localhost:5432/infrava"
     valkey_url: str = "redis://localhost:6379/0"
 
+    # Where uploaded documents are kept. The database stores a path relative to
+    # this directory, never an absolute one, so the whole store can be moved or
+    # swapped for object storage later without rewriting every row.
+    storage_dir: str = "./var/documents"
+
     # WhatsApp Cloud API
     whatsapp_token: str = ""
     whatsapp_phone_number_id: str = ""

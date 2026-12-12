@@ -9,3 +9,7 @@ node_modules/
 .next/
 uploads/
 .DS_Store
+
+# Uploaded documents (local file store)
+var/
+backend/var/
