@@ -24,7 +24,9 @@ class Settings(BaseSettings):
     # Models (OpenAI-compatible endpoint: Groq today, self-hosted Qwen/vLLM later)
     groq_api_key: str = ""
     llm_base_url: str = "https://api.groq.com/openai/v1"
-    model_router: str = "llama-3.1-8b-instant"
+    # Routing wants the cheapest, fastest chat model available. Groq retired the
+    # llama-3.1-8b-instant id, so the smallest model on the account is used.
+    model_router: str = "openai/gpt-oss-20b"
     model_extractor: str = "openai/gpt-oss-20b"
     model_writer: str = "openai/gpt-oss-120b"
     model_reviewer: str = "openai/gpt-oss-120b"
