@@ -98,9 +98,16 @@ agent with the citation check done in code. The Coordinator routes real
 messages, including Hinglish. The material reconciliation tool is tested but
 still uses `EXAMPLE_NORMS` rather than the `consumption_norms` table.
 
-Stubs: Daily Site Report and Material Reconciliation agents, and the approval
-queue has no API yet. Semantic search waits on pgvector. No WhatsApp replies,
-no Celery workers, no Langfuse.
+The web app is wired to that backend, not to fixtures: sign-in, the project
+switcher, the document list, uploads, cited answers, the copilot and the
+approval queue all read and write the real API, and a decision taken in the
+browser resumes the paused LangGraph thread.
 
-Next: wire the approval queue to the paused LangGraph thread, then the Daily
-Site Report agent.
+Stubs: the Daily Site Report and Material Reconciliation **agents** (the
+reconciliation maths itself is real and tested; the agent that should call it
+is not). The Overview and Daily reports pages are still fixtures, because the
+agent that would fill them is a stub. Semantic search waits on pgvector. No
+WhatsApp replies, no Celery workers, no Langfuse.
+
+Next: the Daily Site Report agent, so the report it drafts for approval is
+built from real site updates rather than echoed text.

@@ -3,15 +3,23 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronsUpDown, Check, ExternalLink } from "lucide-react";
+import { ChevronsUpDown, Check, ExternalLink, LogOut } from "lucide-react";
 import { Logo } from "@/components/site/logo";
 import { NAV } from "./nav-items";
-import { PROJECTS, CURRENT_USER } from "@/lib/demo";
+import { useSession } from "./session";
+import { usePendingCount } from "./pending-count";
 import { cn } from "@/lib/utils";
 
+/** "Riverside - Tower B" -> "RT"; a single word -> its first two letters. */
+function initials(name: string) {
+  const words = name.split(/[^A-Za-z0-9]+/).filter(Boolean);
+  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+  return name.slice(0, 2).toUpperCase();
+}
+
 export function ProjectSwitcher() {
+  const { projects, project, selectProject } = useSession();
   const [open, setOpen] = React.useState(false);
-  const [active, setActive] = React.useState(PROJECTS[0]);
   const ref = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
@@ -23,22 +31,35 @@ export function ProjectSwitcher() {
     return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
 
+  if (!project) {
+    return (
+      <div className="rounded-xl border border-line-soft bg-ink-900/60 p-2.5 text-[0.75rem] text-faint">
+        {projects.length === 0 ? "No projects yet" : "Loading projects…"}
+      </div>
+    );
+  }
+
+  const subtitle = [project.client, project.location]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <div ref={ref} className="relative">
       <button
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
+        aria-label="Switch project"
         className="focus-ring flex w-full items-center gap-3 rounded-xl border border-line-soft bg-ink-900/60 p-2.5 text-left transition-colors hover:border-line hover:bg-surface-2"
       >
         <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-indigo to-teal-600 text-[0.6875rem] font-semibold text-ink-950">
-          {active.name.slice(0, 2).toUpperCase()}
+          {initials(project.name)}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[0.8125rem] font-medium text-paper">
-            {active.name}
+            {project.name}
           </span>
           <span className="block truncate text-[0.6875rem] text-faint">
-            {active.client} · {active.city}
+            {subtitle || "No client or location recorded"}
           </span>
         </span>
         <ChevronsUpDown className="size-3.5 shrink-0 text-faint" />
@@ -46,17 +67,19 @@ export function ProjectSwitcher() {
 
       {open ? (
         <div className="glass absolute top-full left-0 z-30 mt-2 w-full overflow-hidden rounded-xl p-1 shadow-[0_24px_60px_-28px_rgba(0,0,0,0.95)]">
-          {PROJECTS.map((p) => (
+          {projects.map((p) => (
             <button
               key={p.id}
               onClick={() => {
-                setActive(p);
+                selectProject(p.id);
                 setOpen(false);
               }}
               className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[0.8125rem] text-dim hover:bg-paper/5 hover:text-paper"
             >
               <span className="min-w-0 flex-1 truncate">{p.name}</span>
-              {p.id === active.id ? <Check className="size-3.5 text-brass" /> : null}
+              {p.id === project.id ? (
+                <Check className="size-3.5 text-brass" />
+              ) : null}
             </button>
           ))}
         </div>
@@ -67,6 +90,8 @@ export function ProjectSwitcher() {
 
 export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
+  const { me, signOut } = useSession();
+  const pending = usePendingCount();
 
   return (
     <div className="flex h-full flex-col gap-6 p-4">
@@ -80,6 +105,12 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         <ul className="space-y-1">
           {NAV.map((item) => {
             const active = pathname === item.href;
+            // The only counted badge is the approval queue, and the count is
+            // the backend's, not a fixture.
+            const badge =
+              item.href === "/app/approvals" && pending > 0
+                ? String(pending)
+                : null;
             return (
               <li key={item.href}>
                 <Link
@@ -103,9 +134,9 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                     )}
                   />
                   <span className="flex-1 truncate">{item.label}</span>
-                  {item.badge ? (
+                  {badge ? (
                     <span className="tabular rounded-full bg-brass/15 px-1.5 py-0.5 text-[0.6875rem] text-brass-300">
-                      {item.badge}
+                      {badge}
                     </span>
                   ) : null}
                 </Link>
@@ -127,12 +158,24 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         </a>
         <div className="flex items-center gap-3 rounded-xl px-2 py-1.5">
           <span className="grid size-8 shrink-0 place-items-center rounded-full bg-surface-3 text-[0.6875rem] font-semibold text-dim">
-            {CURRENT_USER.initials}
+            {me ? initials(me.name) : "··"}
           </span>
-          <span className="min-w-0">
-            <span className="block truncate text-[0.8125rem] text-paper">{CURRENT_USER.name}</span>
-            <span className="block truncate text-[0.6875rem] text-faint">{CURRENT_USER.role}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[0.8125rem] text-paper">
+              {me?.name ?? "—"}
+            </span>
+            <span className="block truncate text-[0.6875rem] text-faint">
+              {me?.email ?? ""}
+            </span>
           </span>
+          <button
+            onClick={signOut}
+            aria-label="Sign out"
+            title="Sign out"
+            className="focus-ring grid size-8 shrink-0 place-items-center rounded-lg text-faint transition-colors hover:text-paper"
+          >
+            <LogOut className="size-3.5" />
+          </button>
         </div>
       </div>
     </div>
@@ -141,7 +184,11 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
 export function Sidebar() {
   return (
-    <aside className="fixed inset-y-0 left-0 hidden w-[17rem] border-r border-line-soft bg-ink-900/40 lg:block">
+    // z-20 matters: the content column beside this is `relative`, comes later
+    // in the DOM and would otherwise paint over the sidebar and swallow every
+    // click on it -- its `pl-[17rem]` only moves the content, not the box. The
+    // topbar stays above at z-30 and the mobile drawer at z-50.
+    <aside className="fixed inset-y-0 left-0 z-20 hidden w-[17rem] border-r border-line-soft bg-ink-900/40 lg:block">
       <SidebarContent />
     </aside>
   );

@@ -7,13 +7,14 @@ import { Menu, X, Bell, Search } from "lucide-react";
 import { NAV } from "./nav-items";
 import { SidebarContent } from "./sidebar";
 import { ApiStatusBadge } from "./api-status";
+import { usePendingCount } from "./pending-count";
 import { Button } from "@/components/ui/button";
 
 export function Topbar() {
   const pathname = usePathname();
   const [open, setOpen] = React.useState(false);
   const current = NAV.find((n) => n.href === pathname) ?? NAV[0];
-
+  const pending = usePendingCount();
 
   return (
     <>
@@ -46,12 +47,16 @@ export function Topbar() {
             className="focus-ring relative grid size-9 place-items-center rounded-lg text-faint hover:text-paper"
           >
             <Bell className="size-[1.0625rem]" />
-            <span className="absolute top-2 right-2 size-1.5 rounded-full bg-brass" />
+            {pending > 0 ? (
+              <span className="absolute top-2 right-2 size-1.5 rounded-full bg-brass" />
+            ) : null}
           </Link>
           <ApiStatusBadge className="hidden sm:inline-flex" />
-          <Link href="/app/approvals" className="hidden md:block">
-            <Button size="sm">Review 4</Button>
-          </Link>
+          {pending > 0 ? (
+            <Link href="/app/approvals" className="hidden md:block">
+              <Button size="sm">Review {pending}</Button>
+            </Link>
+          ) : null}
         </div>
       </header>
 

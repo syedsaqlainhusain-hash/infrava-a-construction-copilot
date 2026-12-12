@@ -1,13 +1,23 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUp, Mic, Paperclip, RotateCcw, Sparkles, TriangleAlert } from "lucide-react";
+import {
+  ArrowUp,
+  Mic,
+  Paperclip,
+  Quote,
+  RotateCcw,
+  Sparkles,
+  TriangleAlert,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/input";
 import { PageHeader } from "./page-header";
 import { useApiStatus } from "./api-status";
-import { postChat } from "@/lib/api";
+import { useSession } from "./session";
+import { useRefreshPending } from "./pending-count";
+import { postChat, type Citation } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 type Msg = {
@@ -18,6 +28,7 @@ type Msg = {
   /** false when the reply is a canned demo answer rather than the backend's */
   live?: boolean;
   error?: string;
+  citations?: Citation[];
 };
 
 const ROLES = [
@@ -74,6 +85,8 @@ function demoReply(text: string) {
 
 export function Copilot() {
   const { state } = useApiStatus();
+  const { project } = useSession();
+  const refreshPending = useRefreshPending();
   const [role, setRole] = React.useState(ROLES[0].id);
   const [input, setInput] = React.useState("");
   const [messages, setMessages] = React.useState<Msg[]>([]);
@@ -89,12 +102,23 @@ export function Copilot() {
       const trimmed = text.trim();
       if (!trimmed || pending) return;
 
-      const userMsg: Msg = { id: crypto.randomUUID(), role: "user", text: trimmed };
+      const userMsg: Msg = {
+        id: crypto.randomUUID(),
+        role: "user",
+        text: trimmed,
+      };
       setMessages((m) => [...m, userMsg]);
       setInput("");
       setPending(true);
 
-      const res = await postChat({ message: trimmed, sender_role: role, project_id: "tower-b" });
+      // The project comes from the session, not from a literal: the backend
+      // wants the real id, and sends the question only to that project's
+      // documents.
+      const res = await postChat({
+        message: trimmed,
+        sender_role: role,
+        project_id: project?.id,
+      });
 
       setMessages((m) => [
         ...m,
@@ -104,6 +128,7 @@ export function Copilot() {
               role: "agent",
               text: res.data.reply || "(the graph returned an empty reply)",
               intent: res.data.intent,
+              citations: res.data.citations,
               live: true,
             }
           : {
@@ -116,8 +141,11 @@ export function Copilot() {
             },
       ]);
       setPending(false);
+      // A reply may have raised an approval (a drafted report does), so the
+      // badge is re-read rather than left behind.
+      if (res.ok) refreshPending();
     },
-    [pending, role],
+    [pending, role, project, refreshPending],
   );
 
   return (
@@ -165,8 +193,9 @@ export function Copilot() {
                   Ask in English, Hindi or Hinglish
                 </h3>
                 <p className="mt-2 text-[0.875rem] leading-relaxed text-dim">
-                  Site language is fine. Numbers you send are stored as you wrote them and all
-                  arithmetic happens in the backend, never in the model.
+                  Site language is fine. Numbers you send are stored as you
+                  wrote them and all arithmetic happens in the backend, never in
+                  the model.
                 </p>
               </div>
               <div className="grid w-full max-w-xl gap-2 sm:grid-cols-2">
@@ -248,7 +277,11 @@ export function Copilot() {
               >
                 <Mic className="size-4" />
               </button>
-              <Button type="submit" size="icon" disabled={!input.trim() || pending}>
+              <Button
+                type="submit"
+                size="icon"
+                disabled={!input.trim() || pending}
+              >
                 <ArrowUp />
               </Button>
             </div>
@@ -277,7 +310,9 @@ function Bubble({ msg }: { msg: Msg }) {
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2 pb-2">
-          <span className="text-[0.8125rem] font-medium text-paper">Infrava</span>
+          <span className="text-[0.8125rem] font-medium text-paper">
+            Infrava
+          </span>
           {msg.intent ? (
             <Badge tone="indigo" className="px-1.5 py-0 text-[0.625rem]">
               {msg.intent.replace(/_/g, " ")}
@@ -296,6 +331,28 @@ function Bubble({ msg }: { msg: Msg }) {
         <div className="max-w-[90%] rounded-2xl rounded-tl-md border border-line-soft bg-ink-900/60 px-4 py-3 text-[0.875rem] leading-relaxed whitespace-pre-line text-dim">
           {msg.text}
         </div>
+        {msg.citations?.length ? (
+          <div className="mt-2 max-w-[90%] space-y-1.5">
+            {msg.citations.map((c, i) => (
+              <div
+                key={`${c.document}-${c.page}-${c.clause}-${i}`}
+                className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg border border-line-soft bg-ink-900/40 px-3 py-1.5"
+              >
+                <Quote className="size-3 shrink-0 text-brass-300" />
+                <span className="text-[0.75rem] text-paper">{c.document}</span>
+                <span className="tabular text-[0.6875rem] text-faint">
+                  {[
+                    c.revision,
+                    c.page !== null ? `page ${c.page}` : null,
+                    c.clause ? `cl. ${c.clause}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" \u00b7 ")}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : null}
       </div>
     </div>
   );

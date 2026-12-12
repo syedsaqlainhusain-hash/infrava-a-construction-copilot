@@ -11,6 +11,12 @@ import { DemoNotice } from "@/components/app/api-status";
 import { SiteView } from "@/components/three/site-view";
 import { DEMO_APPROVALS, DEMO_DPR } from "@/lib/demo";
 
+// This page renders inside the workspace session gate (components/app/session.tsx),
+// which must ask the API who the signed-in user is before it shows anything. That
+// check cannot be prefetched, so instant navigation is not achievable here and
+// validating for it would only report a fact we already know.
+export const instant = false;
+
 export default function OverviewPage() {
   return (
     <div className="space-y-6">
@@ -67,7 +73,11 @@ export default function OverviewPage() {
       <div className="grid gap-4 lg:grid-cols-[1.25fr_0.75fr]">
         <Card className="overflow-hidden">
           <div className="relative h-72 sm:h-80">
-            <SiteView variant="compact" castFloors={7} className="absolute inset-0" />
+            <SiteView
+              variant="compact"
+              castFloors={7}
+              className="absolute inset-0"
+            />
             <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-3 bg-gradient-to-t from-ink-950 via-ink-950/70 to-transparent p-5 pt-16">
               <div>
                 <div className="flex items-center gap-2 text-[0.6875rem] tracking-[0.12em] text-brass/80 uppercase">
@@ -75,8 +85,8 @@ export default function OverviewPage() {
                   Live site model
                 </div>
                 <p className="mt-1.5 max-w-sm text-[0.8125rem] leading-relaxed text-dim">
-                  Cast slabs up to L7, shuttering at L8–L9, rebar above. The model reflects the
-                  daily reports your team has approved.
+                  Cast slabs up to L7, shuttering at L8–L9, rebar above. The
+                  model reflects the daily reports your team has approved.
                 </p>
               </div>
               <div className="flex items-center gap-2 text-[0.75rem] text-faint">
@@ -89,7 +99,9 @@ export default function OverviewPage() {
           <CardContent className="pt-5">
             <div className="flex items-baseline justify-between gap-3 pb-4">
               <CardTitle>Today against plan</CardTitle>
-              <span className="text-[0.75rem] text-faint">from the 10 Dec daily report</span>
+              <span className="text-[0.75rem] text-faint">
+                from the 10 Dec daily report
+              </span>
             </div>
             <ProgressBullets rows={DEMO_DPR.progress} />
           </CardContent>
@@ -121,9 +133,13 @@ export default function OverviewPage() {
                     <span className="text-[0.6875rem] tracking-wide text-faint uppercase">
                       {a.kind}
                     </span>
-                    <span className="tabular text-[0.6875rem] text-faint">{a.waitingFor}</span>
+                    <span className="tabular text-[0.6875rem] text-faint">
+                      {a.waitingFor}
+                    </span>
                   </div>
-                  <p className="mt-1 truncate text-[0.8125rem] text-paper">{a.title}</p>
+                  <p className="mt-1 truncate text-[0.8125rem] text-paper">
+                    {a.title}
+                  </p>
                 </Link>
               ))}
               <Link href="/app/approvals" className="block pt-1">

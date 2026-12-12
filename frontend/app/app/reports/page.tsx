@@ -1,12 +1,24 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Mic, Image as ImageIcon, MessageSquare, Send } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+} from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ProgressBullets } from "@/components/app/progress-bullets";
 import { PageHeader } from "@/components/app/page-header";
 import { DEMO_DPR } from "@/lib/demo";
+
+// This page renders inside the workspace session gate (components/app/session.tsx),
+// which must ask the API who the signed-in user is before it shows anything. That
+// check cannot be prefetched, so instant navigation is not achievable here and
+// validating for it would only report a fact we already know.
+export const instant = false;
 
 export const metadata: Metadata = { title: "Daily reports" };
 
@@ -39,7 +51,9 @@ export default function ReportsPage() {
                 <CardTitle>
                   {DEMO_DPR.project} · {DEMO_DPR.date}
                 </CardTitle>
-                <CardDescription className="mt-1">{DEMO_DPR.weather}</CardDescription>
+                <CardDescription className="mt-1">
+                  {DEMO_DPR.weather}
+                </CardDescription>
               </div>
               <Badge tone="brass">Draft</Badge>
             </CardHeader>
@@ -73,10 +87,17 @@ export default function ReportsPage() {
                   {DEMO_DPR.manpower.map((m) => {
                     const short = m.planned - m.actual;
                     return (
-                      <tr key={m.trade} className="border-b border-line-soft/50 last:border-0">
+                      <tr
+                        key={m.trade}
+                        className="border-b border-line-soft/50 last:border-0"
+                      >
                         <td className="py-2.5 text-paper">{m.trade}</td>
-                        <td className="tabular py-2.5 text-right text-dim">{m.planned}</td>
-                        <td className="tabular py-2.5 text-right text-paper">{m.actual}</td>
+                        <td className="tabular py-2.5 text-right text-dim">
+                          {m.planned}
+                        </td>
+                        <td className="tabular py-2.5 text-right text-paper">
+                          {m.actual}
+                        </td>
                         <td
                           className={`tabular py-2.5 text-right ${short > 0 ? "text-brass-300" : "text-faint"}`}
                         >
@@ -97,7 +118,10 @@ export default function ReportsPage() {
             <CardContent>
               <ul className="space-y-3">
                 {DEMO_DPR.issues.map((issue) => (
-                  <li key={issue} className="flex gap-3 text-[0.875rem] leading-relaxed text-dim">
+                  <li
+                    key={issue}
+                    className="flex gap-3 text-[0.875rem] leading-relaxed text-dim"
+                  >
                     <span className="mt-[0.4375rem] size-1.5 shrink-0 rounded-full bg-brass" />
                     {issue}
                   </li>
@@ -134,8 +158,8 @@ export default function ReportsPage() {
               );
             })}
             <p className="pt-1 text-[0.75rem] leading-relaxed text-faint">
-              Quantities are stored exactly as site stated them. Totals and comparisons with plan
-              are computed in the backend.
+              Quantities are stored exactly as site stated them. Totals and
+              comparisons with plan are computed in the backend.
             </p>
           </CardContent>
         </Card>
