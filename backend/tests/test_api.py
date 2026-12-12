@@ -70,7 +70,7 @@ def test_llm_failure_is_503_not_500(monkeypatch):
     Patched at the adapter rather than relying on GROQ_API_KEY being unset, so
     the test gives the same result on a machine that does have a key.
     """
-    import app.llm as llm
+    from app import llm
 
     def boom(*args, **kwargs):
         raise llm.LLMError("GROQ_API_KEY is not set.")
