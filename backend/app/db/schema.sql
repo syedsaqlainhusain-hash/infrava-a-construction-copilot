@@ -1,6 +1,14 @@
 -- Infrava core schema. Every row is scoped by company_id (tenant).
-CREATE EXTENSION IF NOT EXISTS vector;
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
+--
+-- This file is the part that runs on any PostgreSQL 16. Semantic (vector)
+-- search is an optional upgrade in schema_vector.sql, because pgvector needs
+-- to be compiled and is not present in every install -- notably the Windows
+-- binary distribution used for local development. Without it the product
+-- still works: retrieval falls back to full-text search, which is what
+-- answers an exact drawing or clause reference anyway.
+-- gen_random_uuid() is built into PostgreSQL 13+, so no extension is needed
+-- here. That matters: pgcrypto is untrusted and would force every migration
+-- to run as a superuser rather than as the application's own role.
 
 CREATE TABLE companies (
     id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -70,10 +78,11 @@ CREATE TABLE chunks (
     clause      text,
     revision    text,
     content     text NOT NULL,
-    embedding   vector(1024),               -- bge-m3 dense size
-    tsv         tsvector GENERATED ALWAYS AS (to_tsvector('simple', content)) STORED
+    -- `embedding vector(1024)` is added by schema_vector.sql when pgvector
+    -- is installed. 'english' rather than 'simple' so that stemming matches
+    -- "casting" to "cast"; exact identifiers like B-412 are unaffected.
+    tsv         tsvector GENERATED ALWAYS AS (to_tsvector('english', content)) STORED
 );
-CREATE INDEX chunks_embedding_idx ON chunks USING hnsw (embedding vector_cosine_ops);
 CREATE INDEX chunks_tsv_idx ON chunks USING gin (tsv);
 CREATE INDEX chunks_project_idx ON chunks (company_id, project_id);
 
