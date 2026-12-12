@@ -11,21 +11,12 @@ from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Query, Re
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
+from app.agents.graph import get_shared_graph
 from app.api.deps import CurrentUser, project_or_404
 from app.config import get_settings
 from app.tools.materials import EXAMPLE_NORMS, MaterialStock, ReconciliationRow, WorkDone, reconcile
 
 router = APIRouter()
-_graph = None
-
-
-def get_graph():
-    global _graph
-    if _graph is None:
-        from app.agents.graph import build_graph
-
-        _graph = build_graph()
-    return _graph
 
 
 @router.get("/health")
@@ -57,7 +48,7 @@ def chat(body: ChatIn, user: CurrentUser) -> ChatOut:
         project_name = project_or_404(user.company_id, body.project_id)["name"]
 
     thread_id = str(uuid.uuid4())
-    result = get_graph().invoke(
+    result = get_shared_graph().invoke(
         {
             "message": body.message,
             "sender_role": body.sender_role,
@@ -123,7 +114,7 @@ def _valid_signature(body: bytes, signature: str | None) -> bool:
 
 def _handle_whatsapp_text(sender: str, text: str) -> None:
     # TODO: look up sender -> company/project/role, dedupe by message id, reply via Cloud API.
-    get_graph().invoke(
+    get_shared_graph().invoke(
         {"message": text, "sender_role": "site_engineer", "project_id": "demo"},
         config={"configurable": {"thread_id": f"wa-{sender}-{uuid.uuid4()}"}},
     )

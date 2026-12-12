@@ -26,7 +26,7 @@ SQL_DIR = Path(__file__).parent
 
 # Order matters: tables, then the optional vector column, then the policies
 # that protect them.
-CORE = ["schema.sql", "schema_auth.sql"]
+CORE = ["schema.sql", "schema_auth.sql", "schema_approvals.sql"]
 OPTIONAL_VECTOR = "schema_vector.sql"
 POLICIES = ["schema_rls.sql"]
 
