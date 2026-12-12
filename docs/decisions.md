@@ -32,7 +32,7 @@ Decisions made while planning Infrava. **Where this file disagrees with `product
 | Layer | Choice |
 | --- | --- |
 | Backend | Python, FastAPI, Pydantic, LangGraph (LangChain only where useful) |
-| LLMs | Groq API, OpenAI-compatible, behind `app/llm.py`: `llama-3.1-8b-instant` (routing), `openai/gpt-oss-20b` (extraction), `openai/gpt-oss-120b` (writing, review). Qwen on Groq is preview-only, so not used in production. Later: self-hosted Qwen via vLLM by changing `LLM_BASE_URL` |
+| LLMs | Groq API, OpenAI-compatible, behind `app/llm.py`: `openai/gpt-oss-20b` (routing -- `llama-3.1-8b-instant` was the original choice but Groq no longer serves it), `openai/gpt-oss-20b` (extraction), `openai/gpt-oss-120b` (writing, review). Qwen on Groq is preview-only, so not used in production. Later: self-hosted Qwen via vLLM by changing `LLM_BASE_URL` |
 | Speech to text | Groq `whisper-large-v3`; benchmark against Sarvam on real Hindi/Hinglish site audio before the pilot |
 | Vision (title blocks, site photos) | Self-hosted Qwen vision-language model (Groq doesn't document vision support) |
 | Embeddings | bge-m3, self-hosted |

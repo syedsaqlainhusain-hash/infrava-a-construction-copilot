@@ -13,21 +13,56 @@ export type Source = "api" | "demo";
 
 export type Result<T> =
   | { ok: true; data: T; source: Source }
-  | { ok: false; error: string; source: Source };
+  | { ok: false; error: string; source: Source; unauthorized?: boolean };
 
 const TIMEOUT_MS = 20_000;
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
+// ---------- the session token ----------
+//
+// Kept in localStorage. The honest trade-off: a token in localStorage is
+// readable by any script that gets onto the page, where an httpOnly cookie
+// would not be. A cookie needs the API and the web app to share a site (or
+// CORS credentials plus CSRF protection), which is a deployment decision not
+// yet made. Revisit before the pilot; the surface is this one module.
+
+const TOKEN_KEY = "infrava.token";
+
+let memoryToken: string | null = null;
+
+export function getToken(): string | null {
+  if (memoryToken) return memoryToken;
+  if (typeof window === "undefined") return null; // server render: no session
+  memoryToken = window.localStorage.getItem(TOKEN_KEY);
+  return memoryToken;
+}
+
+export function setToken(token: string | null) {
+  memoryToken = token;
+  if (typeof window === "undefined") return;
+  if (token) window.localStorage.setItem(TOKEN_KEY, token);
+  else window.localStorage.removeItem(TOKEN_KEY);
+}
+
+/** Thrown for 401, so callers can send the user back to sign in. */
+export class Unauthorized extends Error {}
+
+type CallOptions = RequestInit & { auth?: boolean; raw?: boolean };
+
+async function call<T>(path: string, init: CallOptions = {}): Promise<T> {
   if (!API_URL) throw new Error("NEXT_PUBLIC_API_URL is not set");
+
+  const { auth = true, raw = false, ...rest } = init;
+  const headers = new Headers(rest.headers);
+  if (!raw) headers.set("Content-Type", "application/json");
+  if (auth) {
+    const token = getToken();
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+  }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(`${API_URL}${path}`, {
-      ...init,
-      signal: controller.signal,
-      headers: { "Content-Type": "application/json", ...init?.headers },
-    });
+    const res = await fetch(`${API_URL}${path}`, { ...rest, signal: controller.signal, headers });
     if (!res.ok) {
       let detail = `${res.status} ${res.statusText}`;
       try {
@@ -36,6 +71,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
       } catch {
         /* response had no JSON body */
       }
+      if (res.status === 401) throw new Unauthorized(detail);
       throw new Error(detail);
     }
     return (await res.json()) as T;
@@ -44,15 +80,19 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 
+function fail<T>(e: unknown): Result<T> {
+  return { ok: false, error: message(e), source: "demo", unauthorized: e instanceof Unauthorized };
+}
+
 // ---------- health ----------
 
 export type Health = { status: string; app: string; tagline: string };
 
 export async function getHealth(): Promise<Result<Health>> {
   try {
-    return { ok: true, data: await call<Health>("/health"), source: "api" };
+    return { ok: true, data: await call<Health>("/health", { auth: false }), source: "api" };
   } catch (e) {
-    return { ok: false, error: message(e), source: "demo" };
+    return fail(e);
   }
 }
 
@@ -64,14 +104,27 @@ export type ChatIn = {
   project_id?: string;
 };
 
-export type ChatOut = { thread_id: string; intent: string; reply: string };
+export type Citation = {
+  document: string;
+  revision: string | null;
+  page: number | null;
+  clause: string | null;
+  text: string;
+};
+
+export type ChatOut = {
+  thread_id: string;
+  intent: string;
+  reply: string;
+  citations: Citation[];
+};
 
 export async function postChat(body: ChatIn): Promise<Result<ChatOut>> {
   try {
     const data = await call<ChatOut>("/chat", { method: "POST", body: JSON.stringify(body) });
     return { ok: true, data, source: "api" };
   } catch (e) {
-    return { ok: false, error: message(e), source: "demo" };
+    return fail(e);
   }
 }
 
@@ -110,7 +163,7 @@ export async function postReconcile(body: ReconcileIn): Promise<Result<Reconcili
     });
     return { ok: true, data, source: "api" };
   } catch (e) {
-    return { ok: false, error: message(e), source: "demo" };
+    return fail(e);
   }
 }
 
@@ -118,4 +171,152 @@ function message(e: unknown): string {
   if (e instanceof DOMException && e.name === "AbortError") return "The API did not respond in time";
   if (e instanceof TypeError) return "Could not reach the API";
   return e instanceof Error ? e.message : "Unknown error";
+}
+
+// ---------- sign in ----------
+
+export type LoginOut = { access_token: string; token_type: string; name: string; email: string };
+export type Me = { user_id: string; company_id: string; name: string; email: string };
+
+export async function login(email: string, password: string): Promise<Result<LoginOut>> {
+  try {
+    const data = await call<LoginOut>("/auth/login", {
+      method: "POST",
+      auth: false,
+      body: JSON.stringify({ email, password }),
+    });
+    setToken(data.access_token);
+    return { ok: true, data, source: "api" };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function getMe(): Promise<Result<Me>> {
+  try {
+    return { ok: true, data: await call<Me>("/auth/me"), source: "api" };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export function logout() {
+  setToken(null);
+}
+
+// ---------- projects ----------
+
+export type Project = { id: string; name: string; location: string | null; client: string | null };
+
+export async function listProjects(): Promise<Result<Project[]>> {
+  try {
+    return { ok: true, data: await call<Project[]>("/projects"), source: "api" };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ---------- documents ----------
+
+export type DocumentRow = {
+  id: string;
+  title: string;
+  doc_type: string;
+  discipline: string | null;
+  chunks: number;
+};
+
+export async function listDocuments(projectId: string): Promise<Result<DocumentRow[]>> {
+  try {
+    const data = await call<DocumentRow[]>(`/projects/${projectId}/documents`);
+    return { ok: true, data, source: "api" };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export type UploadOut = {
+  document_id: string;
+  pages: number;
+  chunks: number;
+  duplicate: boolean;
+  message: string;
+};
+
+export async function uploadDocument(
+  projectId: string,
+  file: File,
+  fields: { doc_type: string; title?: string; discipline?: string; revision?: string },
+): Promise<Result<UploadOut>> {
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("doc_type", fields.doc_type);
+    if (fields.title) form.append("title", fields.title);
+    if (fields.discipline) form.append("discipline", fields.discipline);
+    if (fields.revision) form.append("revision", fields.revision);
+    // `raw`: the browser sets the multipart Content-Type, including the
+    // boundary. Setting it by hand produces a body the server cannot parse.
+    const data = await call<UploadOut>(`/projects/${projectId}/documents`, {
+      method: "POST",
+      raw: true,
+      body: form,
+    });
+    return { ok: true, data, source: "api" };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export type AskOut = { found: boolean; answer: string; citations: Citation[] };
+
+export async function ask(projectId: string, question: string): Promise<Result<AskOut>> {
+  try {
+    const data = await call<AskOut>(`/projects/${projectId}/ask`, {
+      method: "POST",
+      body: JSON.stringify({ question }),
+    });
+    return { ok: true, data, source: "api" };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ---------- approvals ----------
+
+export type ApprovalRow = {
+  id: string;
+  item_type: string;
+  project_id: string | null;
+  title: string;
+  detail: string;
+  status: "pending" | "approved" | "rejected";
+  created_at: string | null;
+  decided_by: string | null;
+  comment: string | null;
+};
+
+export async function listApprovals(status = "pending"): Promise<Result<ApprovalRow[]>> {
+  try {
+    const data = await call<ApprovalRow[]>(`/approvals?status_filter=${status}`);
+    return { ok: true, data, source: "api" };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function decideApproval(
+  id: string,
+  approved: boolean,
+  comment?: string,
+): Promise<Result<ApprovalRow>> {
+  try {
+    const data = await call<ApprovalRow>(`/approvals/${id}/decide`, {
+      method: "POST",
+      body: JSON.stringify({ approved, comment: comment || null }),
+    });
+    return { ok: true, data, source: "api" };
+  } catch (e) {
+    return fail(e);
+  }
 }
