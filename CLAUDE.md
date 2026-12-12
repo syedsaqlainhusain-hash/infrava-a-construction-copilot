@@ -30,7 +30,7 @@ Before building an agent, read its section in `docs/mvp-blueprint.md` and follow
 - Groq API (OpenAI-compatible) for LLMs and Whisper speech-to-text; self-hosted Qwen later
 - PostgreSQL 16 + pgvector; Valkey; Celery for background jobs
 - Docling / pypdf for documents; bge-m3 for embeddings
-- Next.js + TypeScript + Tailwind + shadcn/ui for the web app (`frontend/`, not yet scaffolded)
+- Next.js + TypeScript + Tailwind for the web app (`frontend/`). UI primitives are hand-written in shadcn style rather than pulled in with the CLI, to keep control of the palette.
 - Langfuse (self-hosted) for tracing and evaluations
 
 ## Commands
@@ -38,10 +38,18 @@ Before building an agent, read its section in `docs/mvp-blueprint.md` and follow
 ```bash
 docker compose up -d                 # Postgres + Valkey
 cd backend && pip install -e ".[dev]"
+python -m app.db.migrate             # apply the schema (idempotent)
+python -m scripts.seed_demo          # demo company, user and documents
 uvicorn app.main:app --reload        # API on :8000, docs at /docs
-pytest                               # tests
+pytest                               # tests (own database, emptied per run)
 ruff check . && ruff format .        # lint and format
 ```
+
+Without Docker, PostgreSQL 16 can be run from the Windows binary archive with
+no administrator rights: `initdb -D <data>` then
+`postgres -D <data> -p 5432`. pgvector is not in that build, so
+`schema_vector.sql` is skipped and retrieval uses full-text search only --
+a supported configuration, not a broken one.
 
 ## Code layout
 
@@ -52,7 +60,14 @@ ruff check . && ruff format .        # lint and format
 - `backend/app/agents/coordinator.py` — intent classification
 - `backend/app/agents/graph.py` — LangGraph workflow (route → agent → approval)
 - `backend/app/tools/materials.py` — material reconciliation maths (pure functions, fully tested)
-- `backend/app/db/schema.sql` — schema; apply with `psql -f`
+- `backend/app/db/schema.sql` — core schema; `schema_auth.sql` credentials,
+  `schema_rls.sql` tenant policies, `schema_vector.sql` optional pgvector
+- `backend/app/db/session.py` — pool, and `tenant()`: the only place scoping happens
+- `backend/app/db/migrate.py` — applies the schema files once each
+- `backend/app/auth.py` — scrypt passwords, JWT sessions
+- `backend/app/ingest/` — parse, chunk and store documents
+- `backend/app/tools/search.py` — hybrid retrieval, returns citable chunks
+- `backend/app/agents/documents.py` — Document Intelligence, with the citation check
 - `backend/app/api/` — routes (health, chat, WhatsApp webhook)
 
 ## Conventions
@@ -74,4 +89,18 @@ ruff check . && ruff format .        # lint and format
 
 ## Status
 
-Scaffold only: health, chat and WhatsApp-verify routes; coordinator prompt; graph skeleton with stub agents; tested material reconciliation tool. Next: document ingestion pipeline.
+Working end to end: sign-in (scrypt + JWT; the company comes from the token,
+never from the request), tenant isolation enforced by Postgres row-level
+security, document ingestion (PDF/XLSX/text to clause- and sheet-sized
+chunks), hybrid retrieval (full text OR-ed by lexeme, plus literal matching
+for identifiers like B-412 and clause 5.2), and the **Document Intelligence**
+agent with the citation check done in code. The Coordinator routes real
+messages, including Hinglish. The material reconciliation tool is tested but
+still uses `EXAMPLE_NORMS` rather than the `consumption_norms` table.
+
+Stubs: Daily Site Report and Material Reconciliation agents, and the approval
+queue has no API yet. Semantic search waits on pgvector. No WhatsApp replies,
+no Celery workers, no Langfuse.
+
+Next: wire the approval queue to the paused LangGraph thread, then the Daily
+Site Report agent.
