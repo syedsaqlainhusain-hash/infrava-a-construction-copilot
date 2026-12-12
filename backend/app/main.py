@@ -2,6 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.approvals_routes import router as approvals_router
 from app.api.auth_routes import router as auth_router
 from app.api.projects_routes import router as projects_router
 from app.api.routes import router
@@ -40,3 +41,4 @@ def llm_error_handler(request: Request, exc: LLMError) -> JSONResponse:
 app.include_router(router)
 app.include_router(auth_router)
 app.include_router(projects_router)
+app.include_router(approvals_router)

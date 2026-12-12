@@ -45,7 +45,10 @@ class FlowState(TypedDict, total=False):
     reply: str
     citations: list[dict[str, Any]]
     needs_approval: bool
+    approval_type: str
+    approval_title: str
     approved: bool | None
+    approval_comment: str | None
 
 
 def classify_node(state: FlowState, config) -> FlowState:
@@ -100,7 +103,20 @@ def document_agent(state: FlowState, config) -> FlowState:
 
 
 def site_report_agent(state: FlowState) -> FlowState:
-    return {"reply": "[site report agent] Added to today's report draft.", "needs_approval": False}
+    """Still a stub for extraction -- but the approval step is real.
+
+    A daily progress report leaves the company: it goes to the client, the
+    consultant, sometimes the lender. Rule 3 says a person sends it, so this
+    route pauses for approval rather than replying and finishing. The drafting
+    is what remains to be built, not the gate in front of it.
+    """
+    summary = (state.get("route") or {}).get("summary_en") or state.get("message", "")
+    return {
+        "reply": f"[site report agent] Added to today's report draft: {summary}",
+        "needs_approval": True,
+        "approval_type": "daily_report",
+        "approval_title": "Daily progress report - draft",
+    }
 
 
 def material_agent(state: FlowState) -> FlowState:
@@ -119,10 +135,38 @@ def other_node(state: FlowState) -> FlowState:
     }
 
 
-def approval_node(state: FlowState) -> FlowState:
-    """Pauses the workflow until a person decides. Resume with Command(resume={"approved": bool})."""
+def approval_node(state: FlowState, config) -> FlowState:
+    """Pause until a person decides, and record the pause so they can find it.
+
+    The row is written before the interrupt. A pause that exists only inside
+    the checkpoint is invisible: nothing lists it, nobody is waiting on it,
+    and the draft sits there for ever. Writing it first means the queue shows
+    the request even if the process dies immediately afterwards.
+
+    There is no timeout branch here, by design (rule 3): an unanswered request
+    stays pending rather than proceeding.
+    """
+    thread_id = (config.get("configurable") or {}).get("thread_id")
+    company_id = state.get("company_id")
+    if company_id and thread_id:
+        from app.approvals import record_pending
+
+        record_pending(
+            UUID(company_id),
+            thread_id=str(thread_id),
+            item_type=state.get("approval_type") or "draft",
+            title=state.get("approval_title") or "Waiting for approval",
+            detail=state.get("reply") or "",
+            project_id=UUID(state["project_id"]) if state.get("project_id") else None,
+        )
+    else:
+        log.warning("approval node reached without a company or thread; nothing to queue")
+
     decision = interrupt({"type": "approval", "draft": state.get("reply")})
-    return {"approved": bool(decision.get("approved"))}
+    return {
+        "approved": bool(decision.get("approved")),
+        "approval_comment": decision.get("comment"),
+    }
 
 
 def _route(state: FlowState) -> str:
@@ -226,3 +270,18 @@ def build_graph(checkpointer=None):
     g.add_edge("other", END)
     g.add_edge("approval", END)
     return g.compile(checkpointer=checkpointer or default_checkpointer())
+
+
+_graph = None
+
+
+def get_shared_graph():
+    """The process-wide compiled graph.
+
+    Resuming a paused workflow has to go through the same checkpointer that
+    paused it, so the queue and the chat route must not each build their own.
+    """
+    global _graph
+    if _graph is None:
+        _graph = build_graph()
+    return _graph
