@@ -106,6 +106,8 @@ _prepare()
 @pytest.fixture(scope="session", autouse=True)
 def _close_pool_at_end():
     yield
+    from app.agents.graph import close_checkpointer
     from app.db.session import close_pool
 
+    close_checkpointer()
     close_pool()

@@ -191,3 +191,61 @@ def test_retry_then_give_up(project):
     answer = answer_question(company_id, project_id, "clear cover for columns", chat_json=flaky)
     assert len(attempts) == 2
     assert not answer.found
+
+
+def test_the_graph_routes_a_document_question_to_the_real_agent(project):
+    """The gap this closes: the graph used to return a stub string here."""
+    from app.agents.graph import build_graph
+
+    company_id, project_id = project
+    calls = []
+
+    def sequenced(role, messages, **kwargs):
+        """First call is the Coordinator classifying; second is the answer."""
+        calls.append(role)
+        if len(calls) == 1:
+            return {
+                "intent": "document_question",
+                "language": "en",
+                "summary_en": "cover query",
+                "confidence": 0.95,
+            }
+        return {"found": True, "answer": "40 mm for columns.", "sources": ["S1"]}
+
+    out = build_graph().invoke(
+        {
+            "message": "clear cover for columns",
+            "sender_role": "site_engineer",
+            "company_id": str(company_id),
+            "project_id": str(project_id),
+            "project_name": "Riverside Tower B",
+        },
+        config={"configurable": {"thread_id": "doc-1", "chat_json": sequenced}},
+    )
+
+    assert out["route"]["intent"] == "document_question"
+    assert "40 mm" in out["reply"]
+    # The citation travels with the reply, for WhatsApp where there is no UI.
+    assert "Sources:" in out["reply"]
+    assert out["citations"][0]["clause"] == "5.2"
+    assert "not built yet" not in out["reply"]
+
+
+def test_a_document_question_without_a_project_does_not_guess(project):
+    """No project means nothing to search, so there is nothing to cite."""
+    from app.agents.graph import NO_PROJECT, build_graph
+
+    def classify_only(role, messages, **kwargs):
+        return {
+            "intent": "document_question",
+            "language": "en",
+            "summary_en": "x",
+            "confidence": 0.95,
+        }
+
+    out = build_graph().invoke(
+        {"message": "what is the slab thickness", "sender_role": "site_engineer"},
+        config={"configurable": {"thread_id": "doc-2", "chat_json": classify_only}},
+    )
+    assert out["reply"] == NO_PROJECT
+    assert out["citations"] == []
