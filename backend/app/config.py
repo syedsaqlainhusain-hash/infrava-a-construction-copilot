@@ -36,6 +36,12 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://infrava:infrava@localhost:5432/infrava"
     valkey_url: str = "redis://localhost:6379/0"
 
+    # Session tokens. No default: an empty secret disables sign-in rather than
+    # signing tokens with a value that is identical in every deployment and
+    # published in this repository.
+    jwt_secret: str = ""
+    jwt_minutes: int = 12 * 60
+
     # Where uploaded documents are kept. The database stores a path relative to
     # this directory, never an absolute one, so the whole store can be moved or
     # swapped for object storage later without rewriting every row.

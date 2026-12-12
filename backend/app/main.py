@@ -2,6 +2,8 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.auth_routes import router as auth_router
+from app.api.projects_routes import router as projects_router
 from app.api.routes import router
 from app.config import get_settings
 from app.llm import LLMError
@@ -36,3 +38,5 @@ def llm_error_handler(request: Request, exc: LLMError) -> JSONResponse:
 
 
 app.include_router(router)
+app.include_router(auth_router)
+app.include_router(projects_router)
