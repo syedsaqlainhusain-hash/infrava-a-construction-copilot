@@ -9,10 +9,12 @@ from resting on a client being honest.
 from __future__ import annotations
 
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, status
 
 from app.auth import AuthError, Principal, read_token
+from app.db.session import tenant
 
 
 def current_principal(
@@ -36,3 +38,19 @@ def current_principal(
 
 
 CurrentUser = Annotated[Principal, Depends(current_principal)]
+
+
+def project_or_404(company_id: UUID, project_id: UUID) -> dict:
+    """Load a project belonging to this company, or raise 404.
+
+    The row-level security policies would hide another company's project
+    anyway, so this is about the response rather than the protection: 404
+    reads clearly and, by being the same answer for "does not exist" and
+    "belongs to someone else", does not confirm that an id exists elsewhere.
+    """
+    with tenant(company_id) as conn, conn.cursor() as cur:
+        cur.execute("SELECT id, name, location, client FROM projects WHERE id = %s", (project_id,))
+        row = cur.fetchone()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
+    return row

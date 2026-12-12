@@ -17,7 +17,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 
 from app.agents.documents import answer_question
-from app.api.deps import CurrentUser
+from app.api.deps import CurrentUser, project_or_404
 from app.db.session import tenant
 from app.ingest.parse import UnsupportedFile
 from app.ingest.store import DOC_TYPES, ingest_document
@@ -78,15 +78,6 @@ class AskOut(BaseModel):
     citations: list[CitationOut]
 
 
-def _project_or_404(company_id: UUID, project_id: UUID) -> dict:
-    with tenant(company_id) as conn, conn.cursor() as cur:
-        cur.execute("SELECT id, name, location, client FROM projects WHERE id = %s", (project_id,))
-        row = cur.fetchone()
-    if row is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
-    return row
-
-
 @router.get("/projects", response_model=list[ProjectOut])
 def list_projects(user: CurrentUser) -> list[ProjectOut]:
     with tenant(user.company_id) as conn, conn.cursor() as cur:
@@ -114,7 +105,7 @@ def create_project_route(body: ProjectIn, user: CurrentUser) -> ProjectOut:
 
 @router.get("/projects/{project_id}/documents", response_model=list[DocumentOut])
 def list_documents(project_id: UUID, user: CurrentUser) -> list[DocumentOut]:
-    _project_or_404(user.company_id, project_id)
+    project_or_404(user.company_id, project_id)
     with tenant(user.company_id) as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT d.id, d.title, d.doc_type, d.discipline,"
@@ -151,7 +142,7 @@ async def upload_document(
     discipline: Annotated[str | None, Form()] = None,
     revision: Annotated[str | None, Form()] = None,
 ) -> UploadOut:
-    _project_or_404(user.company_id, project_id)
+    project_or_404(user.company_id, project_id)
     if doc_type not in DOC_TYPES:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -203,7 +194,7 @@ async def upload_document(
 @router.post("/projects/{project_id}/ask", response_model=AskOut)
 def ask(project_id: UUID, body: AskIn, user: CurrentUser) -> AskOut:
     """Answer a question from this project's documents, with citations."""
-    project = _project_or_404(user.company_id, project_id)
+    project = project_or_404(user.company_id, project_id)
     answer = answer_question(
         user.company_id,
         project_id,

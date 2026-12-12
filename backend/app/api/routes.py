@@ -5,11 +5,13 @@ from __future__ import annotations
 import hashlib
 import hmac
 import uuid
+from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
+from app.api.deps import CurrentUser, project_or_404
 from app.config import get_settings
 from app.tools.materials import EXAMPLE_NORMS, MaterialStock, ReconciliationRow, WorkDone, reconcile
 
@@ -35,24 +37,44 @@ def health() -> dict:
 class ChatIn(BaseModel):
     message: str
     sender_role: str = "site_engineer"
-    project_id: str = "demo"
+    # Optional: a greeting or a general question needs no project. A document
+    # question does, and the agent says so rather than answering without one.
+    project_id: UUID | None = None
 
 
 class ChatOut(BaseModel):
     thread_id: str
     intent: str
     reply: str
+    citations: list[dict] = []
 
 
 @router.post("/chat", response_model=ChatOut)
-def chat(body: ChatIn) -> ChatOut:
+def chat(body: ChatIn, user: CurrentUser) -> ChatOut:
+    """One doorway for the whole company: classify, then route to an agent."""
+    project_name = None
+    if body.project_id is not None:
+        project_name = project_or_404(user.company_id, body.project_id)["name"]
+
     thread_id = str(uuid.uuid4())
     result = get_graph().invoke(
-        {"message": body.message, "sender_role": body.sender_role, "project_id": body.project_id},
+        {
+            "message": body.message,
+            "sender_role": body.sender_role,
+            # From the signed token, never from the request body: a caller
+            # cannot ask questions of another company's documents by naming
+            # a different company.
+            "company_id": str(user.company_id),
+            "project_id": str(body.project_id) if body.project_id else None,
+            "project_name": project_name,
+        },
         config={"configurable": {"thread_id": thread_id}},
     )
     return ChatOut(
-        thread_id=thread_id, intent=result["route"]["intent"], reply=result.get("reply", "")
+        thread_id=thread_id,
+        intent=result["route"]["intent"],
+        reply=result.get("reply", ""),
+        citations=result.get("citations", []),
     )
 
 
@@ -63,8 +85,14 @@ class ReconcileIn(BaseModel):
 
 
 @router.post("/materials/reconcile", response_model=list[ReconciliationRow])
-def materials_reconcile(body: ReconcileIn) -> list[ReconciliationRow]:
-    """Demo endpoint using EXAMPLE_NORMS. Production loads norms per project from the database."""
+def materials_reconcile(body: ReconcileIn, user: CurrentUser) -> list[ReconciliationRow]:
+    """Reconcile work done against material issued, using EXAMPLE_NORMS.
+
+    Still a demo in one respect: the norms are placeholders rather than this
+    project's own mix designs from `consumption_norms`. The arithmetic itself
+    is the tested production code, and it runs in Python -- the model is not
+    involved in it (rule 1).
+    """
     try:
         return reconcile(body.work, body.stock, EXAMPLE_NORMS, body.tolerance_pct)
     except (KeyError, ValueError) as exc:

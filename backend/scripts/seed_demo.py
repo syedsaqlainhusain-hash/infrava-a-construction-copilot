@@ -86,8 +86,13 @@ def main() -> None:
         (DRAWING, "ga-level-7.txt", "drawing", "Structural GA - Level 7"),
     ):
         result = ingest_document(
-            company_id, project_id, data=data, filename=filename,
-            doc_type=doc_type, title=title, revision="C",
+            company_id,
+            project_id,
+            data=data,
+            filename=filename,
+            doc_type=doc_type,
+            title=title,
+            revision="C",
         )
         state = "already indexed" if result.duplicate else f"{result.chunks} chunks indexed"
         print(f"  {title}: {state}")
