@@ -68,6 +68,9 @@ a supported configuration, not a broken one.
 - `backend/app/ingest/` — parse, chunk and store documents
 - `backend/app/tools/search.py` — hybrid retrieval, returns citable chunks
 - `backend/app/agents/documents.py` — Document Intelligence, with the citation check
+- `backend/app/tools/reports.py` — daily report maths (merge, total, compare with plan)
+- `backend/app/agents/site_report.py` — Daily Site Report: record, extract, redraft
+- `backend/app/agents/report_approval.py` — submitting a day's report, once per day
 - `backend/app/api/` — routes (health, chat, WhatsApp webhook)
 
 ## Conventions
@@ -103,11 +106,27 @@ switcher, the document list, uploads, cited answers, the copilot and the
 approval queue all read and write the real API, and a decision taken in the
 browser resumes the paused LangGraph thread.
 
-Stubs: the Daily Site Report and Material Reconciliation **agents** (the
-reconciliation maths itself is real and tested; the agent that should call it
-is not). The Overview and Daily reports pages are still fixtures, because the
-agent that would fill them is a stub. Semantic search waits on pgvector. No
-WhatsApp replies, no Celery workers, no Langfuse.
+The **Daily Site Report** agent is real. A message from site is stored in
+`site_updates`, extracted into structured items, and the day's report is
+rebuilt from every stored extraction -- totals, duplicate handling and the
+comparison against `plan_quantities` all computed in `app/tools/reports.py`,
+never by the model. Material movements are written to `material_movements`,
+which is what reconciliation will read. Recording an update queues nothing;
+the report is submitted once a day via
+`POST /projects/{id}/reports/{date}/submit`, and approving it marks it
+approved, never sent.
 
-Next: the Daily Site Report agent, so the report it drafts for approval is
-built from real site updates rather than echoed text.
+The one piece of prose the model writes -- the summary -- is checked number by
+number against the computed data, and discarded if it contains a figure that
+is not there. That is rule 2's citation check applied to rule 1.
+
+Stubs: the Material Reconciliation **agent** (the maths is real and tested but
+still reads `EXAMPLE_NORMS` rather than `consumption_norms`, and nothing yet
+reconciles the movements the report agent now records). The Overview and Daily
+reports pages in the web app are still fixtures. Nothing populates
+`boq_items`, `drawing_register` or `consumption_norms`. Semantic search waits
+on pgvector. No WhatsApp replies, no voice notes (`transcribe()` is written
+but never called), no Celery workers, no Langfuse.
+
+Next: the Material Reconciliation agent, which now has real movements to read,
+then WhatsApp two-way so site can send these updates by voice.

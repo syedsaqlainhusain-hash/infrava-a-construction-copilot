@@ -56,6 +56,7 @@ def chat(body: ChatIn, user: CurrentUser) -> ChatOut:
             # cannot ask questions of another company's documents by naming
             # a different company.
             "company_id": str(user.company_id),
+            "user_id": str(user.user_id),
             "project_id": str(body.project_id) if body.project_id else None,
             "project_name": project_name,
         },

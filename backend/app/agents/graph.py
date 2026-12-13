@@ -1,9 +1,7 @@
 """LangGraph workflow: classify -> route to an agent -> (approval) -> done.
 
-document_agent is real: it searches the project's documents and returns a
-cited answer. The other two are still stubs:
-- site_report_agent: extract updates, merge, compare with plan, draft report
-- material_agent: record movements, reconcile with app.tools.materials
+document_agent and site_report_agent are real. material_agent is still a
+stub: it should record movements and reconcile with app.tools.materials.
 
 Every node reads company_id from the state, never from the message. The caller
 puts it there from the signed token, so a workflow cannot be talked into
@@ -21,6 +19,7 @@ from langgraph.types import interrupt
 
 from app.agents.coordinator import RouteDecision, classify
 from app.agents.documents import answer_question
+from app.agents.site_report import SiteReportError, handle_site_update
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +37,9 @@ NO_PROJECT = "Tell me which project this is about and I can look it up in its do
 class FlowState(TypedDict, total=False):
     message: str
     sender_role: str
+    # Who sent it. Stored against the site update, so a quantity in the report
+    # can be traced to the person who reported it, not only to the message.
+    user_id: str
     company_id: str
     project_id: str
     project_name: str
@@ -102,20 +104,60 @@ def document_agent(state: FlowState, config) -> FlowState:
     }
 
 
-def site_report_agent(state: FlowState) -> FlowState:
-    """Still a stub for extraction -- but the approval step is real.
+def site_report_agent(state: FlowState, config) -> FlowState:
+    """Record the update, redraft the day's report, and pause for approval.
 
     A daily progress report leaves the company: it goes to the client, the
     consultant, sometimes the lender. Rule 3 says a person sends it, so this
-    route pauses for approval rather than replying and finishing. The drafting
-    is what remains to be built, not the gate in front of it.
+    route always pauses rather than replying and finishing.
+
+    An update is recorded even when the whole day's report cannot be drafted,
+    which is why the failure below still returns rather than raising: losing a
+    supervisor's message because a later step broke would be the worse
+    outcome, and the message is already safely in site_updates.
+
+    This route does not pause for approval. It used to, and that put one row
+    in the queue per message for the same report; approval now happens once,
+    when the day's report is submitted.
     """
-    summary = (state.get("route") or {}).get("summary_en") or state.get("message", "")
+    company_id = state.get("company_id")
+    project_id = state.get("project_id")
+    if not company_id or not project_id:
+        return {"reply": NO_PROJECT, "needs_approval": False}
+
+    try:
+        draft, _ = handle_site_update(
+            UUID(company_id),
+            UUID(project_id),
+            text=state["message"],
+            project_name=state.get("project_name") or "this project",
+            sender_id=state.get("user_id"),
+            sender_name=state.get("sender_role") or "site",
+            chat_json_fn=config.get("configurable", {}).get("chat_json"),
+            chat_fn=config.get("configurable", {}).get("chat"),
+        )
+    except SiteReportError as exc:
+        log.warning("site update could not be drafted: %s", exc)
+        return {
+            "reply": (
+                "I saved your update but could not read it into the report. "
+                "Please send the quantities again in a short line, "
+                "or an engineer can add them by hand."
+            ),
+            "needs_approval": False,
+        }
+
+    # Recording an update does not ask anyone to approve anything. The day's
+    # report is submitted once, from POST /projects/{id}/reports/{date}/submit
+    # -- see app/agents/report_approval.py for why this is not done per
+    # message.
     return {
-        "reply": f"[site report agent] Added to today's report draft: {summary}",
-        "needs_approval": True,
-        "approval_type": "daily_report",
-        "approval_title": "Daily progress report - draft",
+        "reply": (
+            draft
+            + "\n\nThis is a draft. It is not sent to anyone until someone "
+            + "submits it and an engineer approves it."
+        ),
+        "needs_approval": False,
     }
 
 

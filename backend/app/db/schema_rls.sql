@@ -27,7 +27,7 @@ BEGIN
     FOREACH t IN ARRAY ARRAY[
         'projects', 'users', 'documents', 'drawing_register', 'chunks',
         'boq_items', 'consumption_norms', 'material_movements',
-        'site_updates', 'daily_reports', 'approvals', 'audit_log'
+        'site_updates', 'daily_reports', 'plan_quantities', 'approvals', 'audit_log'
     ] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
         EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);

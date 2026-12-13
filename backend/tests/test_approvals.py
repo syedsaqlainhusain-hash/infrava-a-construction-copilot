@@ -7,10 +7,14 @@ decide another's approvals.
 
 from __future__ import annotations
 
+from datetime import date, datetime
+
 import pytest
 from fastapi.testclient import TestClient
 
-from app.agents.graph import build_graph, close_checkpointer, get_shared_graph
+from app.agents.graph import close_checkpointer
+from app.agents.report_approval import submit_for_approval, submit_graph, thread_for
+from app.agents.site_report import SITE_TZ, build_report, handle_site_update, render_report
 from app.approvals import ApprovalError, decide, list_approvals
 from app.auth import register_user
 from app.db.provision import create_company, create_project
@@ -25,13 +29,22 @@ client = TestClient(app)
 PASSWORD = "site-office-2026"
 
 
-def _route_to_site_update(role, messages, **kwargs):
+def _extract_slab(role, messages, **kwargs):
+    """What the extractor returns for the slab message. No network in these tests."""
     return {
-        "intent": "site_update",
-        "language": "en",
-        "summary_en": "L7 slab cast, 142 cube",
-        "confidence": 0.95,
+        "work_done": [{"activity": "RCC slab", "location": "L7", "quantity": 142, "unit": "m3"}],
+        "manpower": [],
+        "materials": [],
+        "equipment": [],
+        "issues": [],
+        "weather": "",
+        "missing_info": [],
     }
+
+
+def _no_summary(role, messages, **kwargs):
+    """The report summary is prose; these tests are about the gate, not the prose."""
+    return ""
 
 
 @pytest.fixture(scope="module")
@@ -49,18 +62,33 @@ def _headers(email: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _start_pending(company, thread_id: str) -> str:
-    """Run a workflow that pauses for approval. Returns the approval id."""
+def _start_pending(company, day: int) -> str:
+    """Record a site update, submit that day's report, and return the approval.
+
+    Each test takes its own date, because a report is submitted once per
+    project per day -- that is the point of the change these cover.
+    """
     company_id, project_id = company
-    get_shared_graph().invoke(
-        {
-            "message": "L7 slab cast ho gaya, 142 cube",
-            "sender_role": "site_engineer",
-            "company_id": str(company_id),
-            "project_id": str(project_id),
-        },
-        config={"configurable": {"thread_id": thread_id, "chat_json": _route_to_site_update}},
+    on_date = date(2026, 12, day)
+
+    handle_site_update(
+        company_id,
+        project_id,
+        text="L7 slab cast ho gaya, 142 cube",
+        project_name="Riverside Tower B",
+        when=datetime(2026, 12, day, 10, 0, tzinfo=SITE_TZ),
+        chat_json_fn=_extract_slab,
+        chat_fn=_no_summary,
     )
+    report = build_report(company_id, project_id, on_date)
+    submit_for_approval(
+        company_id,
+        project_id,
+        on_date,
+        draft=render_report(report, project_name="Riverside Tower B", on_date=on_date),
+    )
+
+    thread_id = thread_for(project_id, on_date)
     pending = [a for a in list_approvals(company_id) if a.thread_id == thread_id]
     assert len(pending) == 1, "the pause must be recorded exactly once"
     return str(pending[0].id)
@@ -68,27 +96,33 @@ def _start_pending(company, thread_id: str) -> str:
 
 def test_a_report_pauses_and_is_not_sent(company):
     company_id, _ = company
-    approval_id = _start_pending(company, "appr-pause")
+    approval_id = _start_pending(company, 1)
     waiting = [a for a in list_approvals(company_id) if str(a.id) == approval_id]
     assert waiting[0].status == "pending"
     assert waiting[0].item_type == "daily_report"
-    # The draft is on the row, so the queue can show what is being decided.
-    assert "142 cube" in waiting[0].detail
+    # The draft on the row is the real report, not an echo of the message:
+    # it carries the extracted quantity and says what it was built from.
+    assert "142 m3" in waiting[0].detail
+    assert "RCC slab" in waiting[0].detail
+    assert "Built from 1 site update(s)." in waiting[0].detail
 
 
 def test_nothing_approves_itself(company):
     """No timeout, no default: an unanswered request simply stays pending."""
-    company_id, _ = company
-    approval_id = _start_pending(company, "appr-timeout")
+    company_id, project_id = company
+    approval_id = _start_pending(company, 2)
     # Re-running the same thread must not nudge it along.
-    get_shared_graph().invoke(None, config={"configurable": {"thread_id": "appr-timeout"}})
+    submit_graph().invoke(
+        None,
+        config={"configurable": {"thread_id": thread_for(project_id, date(2026, 12, 2))}},
+    )
     still = [a for a in list_approvals(company_id) if str(a.id) == approval_id]
     assert still and still[0].status == "pending"
 
 
 def test_approving_records_who_decided(company):
     company_id, _ = company
-    approval_id = _start_pending(company, "appr-yes")
+    approval_id = _start_pending(company, 3)
     headers = _headers("approve@shreeji.in")
     resp = client.post(f"/approvals/{approval_id}/decide", headers=headers, json={"approved": True})
     assert resp.status_code == 200, resp.text
@@ -99,7 +133,7 @@ def test_approving_records_who_decided(company):
 
 
 def test_sending_back_keeps_the_reason(company):
-    approval_id = _start_pending(company, "appr-no")
+    approval_id = _start_pending(company, 4)
     headers = _headers("approve@shreeji.in")
     resp = client.post(
         f"/approvals/{approval_id}/decide",
@@ -112,7 +146,7 @@ def test_sending_back_keeps_the_reason(company):
 
 
 def test_deciding_twice_is_refused(company):
-    approval_id = _start_pending(company, "appr-twice")
+    approval_id = _start_pending(company, 5)
     headers = _headers("approve@shreeji.in")
     assert (
         client.post(
@@ -128,7 +162,7 @@ def test_deciding_twice_is_refused(company):
 
 def test_a_decision_is_written_to_the_audit_log(company):
     company_id, _ = company
-    approval_id = _start_pending(company, "appr-audit")
+    approval_id = _start_pending(company, 6)
     headers = _headers("approve@shreeji.in")
     client.post(f"/approvals/{approval_id}/decide", headers=headers, json={"approved": True})
     with tenant(company_id) as conn, conn.cursor() as cur:
@@ -139,7 +173,7 @@ def test_a_decision_is_written_to_the_audit_log(company):
 
 
 def test_another_company_can_neither_see_nor_decide_it(company):
-    approval_id = _start_pending(company, "appr-outsider")
+    approval_id = _start_pending(company, 7)
     outsider_id = create_company("Rival Infra (approvals)")
     register_user(outsider_id, name="Rival", email="rival-approvals@rival.in", password=PASSWORD)
     outsider = _headers("rival-approvals@rival.in")
@@ -169,10 +203,14 @@ def test_a_pause_survives_a_restart(company):
     to a running process. The paused workflow must still be there afterwards.
     """
     company_id, _ = company
-    approval_id = _start_pending(company, "appr-restart")
+    approval_id = _start_pending(company, 8)
 
     close_checkpointer()  # as if the process had exited
-    rebuilt = build_graph()
+    # Rebuild the graph the report is paused on, the way a redeploy would.
+    import app.agents.report_approval as ra
+
+    ra._graph = None
+    rebuilt = ra.submit_graph()
 
     still_pending = [a for a in list_approvals(company_id) if str(a.id) == approval_id]
     assert still_pending, "the approval must outlive the process"

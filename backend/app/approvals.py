@@ -150,6 +150,24 @@ def _json(value: dict) -> str:
     return json.dumps(value)
 
 
+def _graph_for(thread_id: str):
+    """The graph that paused on this thread.
+
+    A thread id says which workflow is waiting. Sending every resume to the
+    chat graph meant a submitted report was recorded as approved and then
+    never resumed, because that graph had no such thread -- and the resume
+    failure is swallowed on purpose, so nothing said so.
+    """
+    from app.agents.report_approval import THREAD_PREFIX, submit_graph
+
+    if thread_id.startswith(THREAD_PREFIX):
+        return submit_graph()
+
+    from app.agents.graph import get_shared_graph
+
+    return get_shared_graph()
+
+
 def decide(
     company_id: UUID,
     approval_id: UUID,
@@ -197,9 +215,7 @@ def decide(
     try:
         from langgraph.types import Command
 
-        from app.agents.graph import get_shared_graph
-
-        (graph or get_shared_graph()).invoke(
+        (graph or _graph_for(approval.thread_id)).invoke(
             Command(resume={"approved": approved, "comment": comment}),
             config={"configurable": {"thread_id": approval.thread_id}},
         )
