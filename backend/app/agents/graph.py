@@ -1,7 +1,8 @@
 """LangGraph workflow: classify -> route to an agent -> (approval) -> done.
 
-document_agent and site_report_agent are real. material_agent is still a
-stub: it should record movements and reconcile with app.tools.materials.
+document_agent and site_report_agent are real. Material entries go to the
+site report agent, which records the movement; material *questions* still
+have no agent, because reconciliation is not built.
 
 Every node reads company_id from the state, never from the message. The caller
 puts it there from the signed token, so a workflow cannot be talked into
@@ -162,7 +163,21 @@ def site_report_agent(state: FlowState, config) -> FlowState:
 
 
 def material_agent(state: FlowState) -> FlowState:
-    return {"reply": "[material agent] Material entry recorded (stub).", "needs_approval": False}
+    """Material questions. Reconciliation is not built, and this says so.
+
+    The reconciliation maths exists and is tested (app/tools/materials.py),
+    but nothing yet feeds it the recorded movements and the consumption norms,
+    so there is no answer to give. Saying that is better than a stub reply
+    that reads like the work happened.
+    """
+    return {
+        "reply": (
+            "I cannot reconcile materials yet -- that agent is not built. "
+            "Deliveries and issues you send are recorded against the day's "
+            "report, and you can see them under Daily reports."
+        ),
+        "needs_approval": False,
+    }
 
 
 def clarify_node(state: FlowState) -> FlowState:
@@ -216,7 +231,14 @@ def _route(state: FlowState) -> str:
     return {
         "document_question": "document_agent",
         "site_update": "site_report_agent",
-        "material_entry": "material_agent",
+        # A delivery or an issue from the store IS a site update: it belongs
+        # in the day's report, which already has a materials section and
+        # already writes material_movements. Sending it to the stub meant a
+        # store keeper's challan was answered politely and then dropped --
+        # not recorded, not even stored as a message.
+        "material_entry": "site_report_agent",
+        # A *question* about materials needs reconciliation, which is not
+        # built. That route stays honest rather than recording anything.
         "material_query": "material_agent",
         "unclear": "clarify",
         "approval_reply": "other",
@@ -233,12 +255,25 @@ _checkpointer_pool = None
 
 
 def close_checkpointer() -> None:
-    """Release the checkpointer's pool. For tests and a clean shutdown."""
-    global _checkpointer, _checkpointer_pool
+    """Release the checkpointer's pool. For tests and a clean shutdown.
+
+    Any graph already compiled is dropped with it. A compiled graph holds the
+    checkpointer it was built with, so one that outlived the pool would raise
+    PoolClosed on every run from then on -- and because the graphs are
+    process-wide singletons, nothing would ever rebuild them. Dropping them
+    here means the next caller compiles against a live pool.
+    """
+    global _checkpointer, _checkpointer_pool, _graph
     if _checkpointer_pool is not None:
         _checkpointer_pool.close()
         _checkpointer_pool = None
     _checkpointer = None
+    _graph = None
+
+    # The report-submission graph holds the same checkpointer.
+    from app.agents import report_approval
+
+    report_approval._graph = None
 
 
 def default_checkpointer():

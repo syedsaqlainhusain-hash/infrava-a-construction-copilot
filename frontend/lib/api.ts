@@ -320,3 +320,113 @@ export async function decideApproval(
     return fail(e);
   }
 }
+
+// ---------- daily progress reports ----------
+//
+// These mirror app/tools/reports.py. Every number in them was computed in the
+// backend; nothing here adds anything up.
+
+export type TradeTotal = {
+  trade: string;
+  contractor: string;
+  count: number;
+  source_ids: string[];
+};
+
+export type WorkItem = {
+  activity: string;
+  location: string;
+  /** null is a real answer: "some plastering done" has no quantity. */
+  quantity: number | null;
+  unit: string;
+  source_ids: string[];
+};
+
+export type ReportMaterial = {
+  material: string;
+  movement: "received" | "issued";
+  quantity: number;
+  unit: string;
+  challan_no: string;
+  source_ids: string[];
+};
+
+export type ReportEquipment = {
+  name: string;
+  count: number;
+  hours: number;
+  source_ids: string[];
+};
+
+export type ReportIssue = {
+  description: string;
+  impact: "none" | "delay" | "cost" | "safety" | "quality";
+  possible_rfi: boolean;
+  source_ids: string[];
+};
+
+export type PlanRow = {
+  activity: string;
+  achieved: number;
+  planned: number;
+  unit: string;
+  variance: number;
+  variance_pct: number;
+  behind: boolean;
+};
+
+export type MergedReport = {
+  weather: string;
+  manpower: TradeTotal[];
+  labour_total: number;
+  work_done: WorkItem[];
+  materials: ReportMaterial[];
+  equipment: ReportEquipment[];
+  issues: ReportIssue[];
+  against_plan: PlanRow[];
+  missing_info: string[];
+  update_count: number;
+};
+
+export type ReportStatus = "none" | "draft" | "awaiting_approval" | "approved" | "sent";
+
+export type DailyReport = {
+  project_id: string;
+  report_date: string;
+  status: ReportStatus;
+  data: MergedReport;
+  text: string;
+};
+
+/** Today's report, or a named day's. The backend decides "today" in site time. */
+export async function getReport(projectId: string, day?: string): Promise<Result<DailyReport>> {
+  try {
+    const path = day
+      ? `/projects/${projectId}/reports/${day}`
+      : `/projects/${projectId}/reports`;
+    return { ok: true, data: await call<DailyReport>(path), source: "api" };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export type SubmitReportOut = {
+  report_date: string;
+  status: ReportStatus;
+  approval_thread: string;
+  message: string;
+};
+
+export async function submitReport(
+  projectId: string,
+  day: string,
+): Promise<Result<SubmitReportOut>> {
+  try {
+    const data = await call<SubmitReportOut>(`/projects/${projectId}/reports/${day}/submit`, {
+      method: "POST",
+    });
+    return { ok: true, data, source: "api" };
+  } catch (e) {
+    return fail(e);
+  }
+}

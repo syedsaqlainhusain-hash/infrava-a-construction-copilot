@@ -120,10 +120,17 @@ The one piece of prose the model writes -- the summary -- is checked number by
 number against the computed data, and discarded if it contains a figure that
 is not there. That is rule 2's citation check applied to rule 1.
 
+The Daily reports page shows that report: plan comparison, work, labour,
+materials, equipment, issues and what is still pending, with a Submit button
+that puts it in the approval queue. A material entry from the store is a site
+update and goes to the same agent, so a challan is recorded rather than
+answered by a stub.
+
 Stubs: the Material Reconciliation **agent** (the maths is real and tested but
 still reads `EXAMPLE_NORMS` rather than `consumption_norms`, and nothing yet
-reconciles the movements the report agent now records). The Overview and Daily
-reports pages in the web app are still fixtures. Nothing populates
+reconciles the movements the report agent now records; a material *question*
+says so plainly instead of pretending). The Overview page is still fixtures.
+Nothing populates
 `boq_items`, `drawing_register` or `consumption_norms`. Semantic search waits
 on pgvector. No WhatsApp replies, no voice notes (`transcribe()` is written
 but never called), no Celery workers, no Langfuse.

@@ -12,7 +12,7 @@ from datetime import date, datetime
 import pytest
 from fastapi.testclient import TestClient
 
-from app.agents.graph import close_checkpointer
+from app.agents.graph import close_checkpointer, get_shared_graph
 from app.agents.report_approval import submit_for_approval, submit_graph, thread_for
 from app.agents.site_report import SITE_TZ, build_report, handle_site_update, render_report
 from app.approvals import ApprovalError, decide, list_approvals
@@ -207,10 +207,10 @@ def test_a_pause_survives_a_restart(company):
 
     close_checkpointer()  # as if the process had exited
     # Rebuild the graph the report is paused on, the way a redeploy would.
-    import app.agents.report_approval as ra
+    # close_checkpointer() dropped it, so this compiles a fresh one.
+    from app.agents.report_approval import submit_graph
 
-    ra._graph = None
-    rebuilt = ra.submit_graph()
+    rebuilt = submit_graph()
 
     still_pending = [a for a in list_approvals(company_id) if str(a.id) == approval_id]
     assert still_pending, "the approval must outlive the process"
@@ -235,3 +235,83 @@ def test_deciding_something_that_does_not_exist(company):
     company_id, _ = company
     with pytest.raises(ApprovalError):
         decide(company_id, uuid.uuid4(), decided_by=uuid.uuid4(), approved=True)
+
+
+def test_a_material_entry_is_recorded_not_dropped(company):
+    """A store keeper's challan used to reach a stub and vanish.
+
+    material_entry now routes to the site report agent, which stores the
+    message and writes the movement. Nothing about it needs approving.
+    """
+    company_id, project_id = company
+
+    def route_material(role, messages, **kwargs):
+        if role == "extractor":
+            return {
+                "materials": [
+                    {
+                        "material": "Reinforcement steel",
+                        "movement": "received",
+                        "quantity": 2.5,
+                        "unit": "MT",
+                        "challan_no": "CH-9001",
+                    }
+                ]
+            }
+        return {
+            "intent": "material_entry",
+            "language": "en",
+            "summary_en": "2.5 MT steel received",
+            "confidence": 0.95,
+        }
+
+    get_shared_graph().invoke(
+        {
+            "message": "2.5 MT sariya aaya, challan CH-9001",
+            "sender_role": "store_keeper",
+            "company_id": str(company_id),
+            "project_id": str(project_id),
+        },
+        config={
+            "configurable": {
+                "thread_id": "material-entry-1",
+                "chat_json": route_material,
+                "chat": _no_summary,
+            }
+        },
+    )
+
+    with tenant(company_id) as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT quantity, challan_no FROM material_movements"
+            " WHERE project_id = %s AND material = 'Reinforcement steel'",
+            (project_id,),
+        )
+        rows = cur.fetchall()
+    assert len(rows) == 1, "the delivery must be recorded, not answered and dropped"
+    assert float(rows[0]["quantity"]) == 2.5
+    assert rows[0]["challan_no"] == "CH-9001"
+
+
+def test_a_material_question_says_plainly_it_cannot_answer(company):
+    """No stub reply that reads like the work happened."""
+    company_id, project_id = company
+
+    def route_query(role, messages, **kwargs):
+        return {
+            "intent": "material_query",
+            "language": "en",
+            "summary_en": "cement variance?",
+            "confidence": 0.95,
+        }
+
+    out = get_shared_graph().invoke(
+        {
+            "message": "cement ka variance kya hai is month?",
+            "sender_role": "project_manager",
+            "company_id": str(company_id),
+            "project_id": str(project_id),
+        },
+        config={"configurable": {"thread_id": "material-query-1", "chat_json": route_query}},
+    )
+    assert "cannot reconcile materials yet" in out["reply"]
