@@ -2,7 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.agents.coordinator import classify
-from app.agents.graph import build_graph
+from app.agents.graph import NO_PROJECT, build_graph
 from app.auth import register_user
 from app.db.provision import create_company
 from app.db.session import database_ready
@@ -84,14 +84,21 @@ def test_low_confidence_becomes_unclear():
     assert d.intent == "unclear" and d.clarifying_question
 
 
-def test_graph_routes_material_entry():
+def test_graph_routes_material_entry_to_the_report_agent():
+    """A delivery is a site update, and goes where site updates go.
+
+    It used to reach a stub that replied politely and recorded nothing. With
+    no project on the state there is nothing to record against, so the reply
+    asks for one -- but the route is the report agent, not the stub.
+    """
     graph = build_graph()
     out = graph.invoke(
         {"message": "50 bag cement aaya, challan 1123", "sender_role": "store_keeper"},
         config={"configurable": {"thread_id": "t1", "chat_json": _fake("material_entry")}},
     )
     assert out["route"]["intent"] == "material_entry"
-    assert "material agent" in out["reply"]
+    assert out["reply"] == NO_PROJECT
+    assert "material agent" not in out["reply"]
 
 
 @needs_db

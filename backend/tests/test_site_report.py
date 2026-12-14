@@ -427,3 +427,22 @@ def test_a_late_arriving_message_is_filed_under_the_day_it_was_sent(project):
     report = build_report(company_id, project_id, date(2026, 11, 3))
     assert any(w.activity == "PCC" and w.quantity == 55 for w in report.work_done)
     assert build_report(company_id, project_id, site_date()).update_count >= 0
+
+
+def test_the_prompt_asks_for_weather_in_english(project):
+    """The report goes to the client and the consultant, so its fields are English."""
+    company_id, project_id = project
+    seen: dict[str, str] = {}
+
+    def capture(role, messages, **kwargs):
+        seen["prompt"] = messages[0]["content"]
+        return {"weather": "Clear"}
+
+    handle_site_update(
+        company_id,
+        project_id,
+        text="mausam saaf tha",
+        chat_json_fn=capture,
+        chat_fn=_no_summary,
+    )
+    assert 'Write "weather" in English' in seen["prompt"]
