@@ -239,6 +239,7 @@ def day_extractions(
             " WHERE project_id = %s"
             "   AND (received_at AT TIME ZONE 'Asia/Kolkata')::date = %s"
             "   AND extracted IS NOT NULL"
+            "   AND excluded_at IS NULL"
             " ORDER BY received_at",
             (project_id, on_date),
         )

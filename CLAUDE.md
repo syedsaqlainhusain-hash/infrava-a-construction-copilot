@@ -68,7 +68,10 @@ a supported configuration, not a broken one.
   `schema_rls.sql` tenant policies, `schema_vector.sql` optional pgvector
 - `backend/app/db/session.py` — pool, and `tenant()`: the only place scoping happens
 - `backend/app/db/migrate.py` — applies the schema files once each
-- `backend/app/auth.py` — scrypt passwords, JWT sessions
+- `backend/app/auth.py` — scrypt passwords, JWT sessions (dev and tests)
+- `backend/app/clerk.py` — Clerk sign-in: token checks, linking a Clerk account to an invited user
+- `backend/app/demo.py` — demo companies for visitors who sign up: sample data, limits, no email
+- `backend/app/agents/corrections.py` — correcting or excluding a wrong site update, with history
 - `backend/app/ingest/` — parse, chunk and store documents
 - `backend/app/tools/search.py` — hybrid retrieval, returns citable chunks
 - `backend/app/agents/documents.py` — Document Intelligence, with the citation check
@@ -110,10 +113,20 @@ a supported configuration, not a broken one.
 Working end to end, all against the real database (no tests skipped
 when Postgres is up):
 
-- **Sign-in and tenancy.** scrypt + JWT; company from the token only; Postgres
-  row-level security on every tenant table. The first user of a company is its
-  admin. Roles per project (`project_members`) gate approving, planning and
-  store entries (`app/permissions.py`).
+- **Sign-in and tenancy.** Clerk (verified email, RS256 tokens checked in
+  `app/clerk.py`) for real users; scrypt + JWT password login for dev and tests,
+  rate-limited and switched off with `ALLOW_PASSWORD_LOGIN=false`. A Clerk account
+  is linked to an invited Infrava user by verified email; anyone else who signs
+  up gets their own demo company (`app/demo.py`, `DEMO_SIGNUP`).
+  Company from the token only; Postgres row-level security on every tenant table.
+  The first user of a company is its admin. A project is visible only to admins
+  and its members (others get 404). Roles per project (`project_members`) gate
+  approving, planning, uploading, submitting, correcting and store entries
+  (`app/permissions.py`).
+- **Corrections and resending.** A wrong site update is corrected or excluded
+  (never deleted; before/after and reason kept), its stock movements rewritten
+  and the day's report rebuilt; an approved day is locked. An approved report
+  can be emailed again, always with the approved text.
 - **Document Intelligence.** Ingestion (PDF/XLSX/text), hybrid retrieval, cited
   answers with the citation check in code. BOQ spreadsheets are also read into
   `boq_items` (quantities copied exactly, amounts never multiplied out), and

@@ -13,7 +13,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
 from app.agents.graph import get_shared_graph
-from app.api.deps import CurrentUser, project_or_404
+from app.api.deps import CurrentUser, demo_limit, project_or_404
 from app.config import get_settings
 from app.tools.materials import EXAMPLE_NORMS, MaterialStock, ReconciliationRow, WorkDone, reconcile
 
@@ -47,7 +47,8 @@ def chat(body: ChatIn, user: CurrentUser) -> ChatOut:
     """One doorway for the whole company: classify, then route to an agent."""
     project_name = None
     if body.project_id is not None:
-        project_name = project_or_404(user.company_id, body.project_id)["name"]
+        project_name = project_or_404(user, body.project_id)["name"]
+    demo_limit(user.company_id)
 
     thread_id = str(uuid.uuid4())
     result = get_shared_graph().invoke(

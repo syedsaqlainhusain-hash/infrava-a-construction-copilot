@@ -190,14 +190,15 @@ def register_user(
     *,
     name: str,
     email: str,
-    password: str,
+    password: str | None = None,
     phone: str | None = None,
     is_admin: bool | None = None,
 ) -> Principal:
     """Create a user in a company, with a password.
 
     `is_admin=None` makes the first user of a company its admin, so a new
-    company always has someone who can add the rest.
+    company always has someone who can add the rest. Without a password the
+    person signs in with Clerk, or uses only Telegram.
     """
     email = email.strip().lower()
     digits = normalize_phone(phone)
@@ -215,7 +216,7 @@ def register_user(
         cur.execute(
             "INSERT INTO auth_credentials (user_id, company_id, email, password_hash)"
             " VALUES (%s, %s, %s, %s)",
-            (user_id, company_id, email, hash_password(password)),
+            (user_id, company_id, email, hash_password(password) if password else None),
         )
         if digits:
             cur.execute(
@@ -326,7 +327,10 @@ def authenticate(email: str, password: str) -> Principal:
         verify_password(password, _DUMMY_HASH)
         raise AuthError("Incorrect email or password.")
 
-    if not verify_password(password, row["password_hash"]):
+    stored = row["password_hash"]
+    # No password on record (a Clerk or Telegram-only user) fails exactly like
+    # a wrong one, after the same amount of work.
+    if not verify_password(password, stored or _DUMMY_HASH) or not stored:
         raise AuthError("Incorrect email or password.")
 
     # Step two, scoped: now the company is known, the profile can be read.

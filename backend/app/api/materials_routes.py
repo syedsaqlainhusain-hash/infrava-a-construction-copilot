@@ -93,7 +93,7 @@ def _upsert_norms(company_id: UUID, project_id: UUID | None, norms: list[NormIn]
 
 @router.get("/projects/{project_id}/norms", response_model=list[NormOut])
 def list_norms(project_id: UUID, user: CurrentUser) -> list[NormOut]:
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     with tenant(user.company_id) as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT * FROM consumption_norms WHERE project_id = %s OR project_id IS NULL"
@@ -120,7 +120,7 @@ def list_norms(project_id: UUID, user: CurrentUser) -> list[NormOut]:
 @router.put("/projects/{project_id}/norms")
 def put_norms(project_id: UUID, body: NormsIn, user: CurrentUser) -> dict:
     """Add or update norms. The same (activity, material) pair replaces the old figure."""
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     if body.scope == "company":
         from app.permissions import require_admin
 
@@ -163,7 +163,7 @@ async def import_norms(
     Every row must be complete; the import is all or nothing, and the errors
     name the spreadsheet rows to fix.
     """
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     if scope == "company":
         from app.permissions import require_admin
 
@@ -220,7 +220,7 @@ async def import_norms(
 
 @router.delete("/projects/{project_id}/norms/{norm_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_norm(project_id: UUID, norm_id: UUID, user: CurrentUser) -> None:
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     with tenant(user.company_id) as conn, conn.cursor() as cur:
         cur.execute("SELECT project_id FROM consumption_norms WHERE id = %s", (norm_id,))
         row = cur.fetchone()
@@ -261,7 +261,7 @@ def list_movements(
     date_to: date | None = None,
     material: str | None = None,
 ) -> list[MovementOut]:
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     with tenant(user.company_id) as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT * FROM material_movements WHERE project_id = %s"
@@ -294,7 +294,7 @@ def list_movements(
 )
 def add_movements(project_id: UUID, body: list[MovementIn], user: CurrentUser) -> list[MovementOut]:
     """Store entries typed in by the store: receipts, issues, returns, stock counts."""
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     require(user.company_id, user.user_id, project_id, STORE, "record store entries")
     if not body or len(body) > 500:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Send 1 to 500 entries.")
@@ -328,7 +328,7 @@ def add_movements(project_id: UUID, body: list[MovementIn], user: CurrentUser) -
 )
 def delete_movement(project_id: UUID, movement_id: UUID, user: CurrentUser) -> None:
     """Remove a manual entry. Entries from site updates are corrected at the source."""
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     require(user.company_id, user.user_id, project_id, STORE, "delete store entries")
     with tenant(user.company_id) as conn, conn.cursor() as cur:
         cur.execute(
@@ -354,7 +354,7 @@ class StockOut(BaseModel):
 @router.get("/projects/{project_id}/materials/stock", response_model=list[StockOut])
 def stock(project_id: UUID, user: CurrentUser, as_of: date | None = None) -> list[StockOut]:
     """Book stock per material, from the last count and the movements since."""
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     as_of = as_of or site_date()
     balances = stock_on_hand(load_movements(user.company_id, project_id, as_of), as_of)
     return [
@@ -396,7 +396,7 @@ class RunSummary(BaseModel):
 @router.post("/projects/{project_id}/materials/reconcile", response_model=RunOut)
 def reconcile_project(project_id: UUID, body: ReconcileRunIn, user: CurrentUser) -> RunOut:
     """Reconcile a period (default: month to date) from recorded data and stored norms."""
-    project = project_or_404(user.company_id, project_id)
+    project = project_or_404(user, project_id)
     try:
         run_id, result = run_reconciliation(
             user.company_id,
@@ -418,7 +418,7 @@ def reconcile_project(project_id: UUID, body: ReconcileRunIn, user: CurrentUser)
 
 @router.get("/projects/{project_id}/materials/reconciliations", response_model=list[RunSummary])
 def list_runs(project_id: UUID, user: CurrentUser) -> list[RunSummary]:
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     with tenant(user.company_id) as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT id, period_from, period_to, flagged, created_at FROM reconciliation_runs"
@@ -440,7 +440,7 @@ def list_runs(project_id: UUID, user: CurrentUser) -> list[RunSummary]:
 
 @router.get("/projects/{project_id}/materials/reconciliations/{run_id}", response_model=RunOut)
 def read_run(project_id: UUID, run_id: UUID, user: CurrentUser) -> RunOut:
-    project = project_or_404(user.company_id, project_id)
+    project = project_or_404(user, project_id)
     with tenant(user.company_id) as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT id, result, created_at FROM reconciliation_runs"

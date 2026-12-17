@@ -13,7 +13,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
-from app.api.deps import CurrentUser
+from app.api.deps import CurrentUser, visible_projects
 from app.approvals import ApprovalError, decide, get_approval, list_approvals
 from app.permissions import approvers_for, require
 
@@ -65,16 +65,19 @@ def list_queue(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="status_filter must be pending, approved or rejected.",
         )
+    visible = {p["id"] for p in visible_projects(user)}
     return [
         _out(a)
         for a in list_approvals(user.company_id, status=status_filter, project_id=project_id)
+        if a.project_id in visible
     ]
 
 
 @router.get("/{approval_id}", response_model=ApprovalOut)
 def read_one(approval_id: UUID, user: CurrentUser) -> ApprovalOut:
     approval = get_approval(user.company_id, approval_id)
-    if approval is None:
+    visible = {p["id"] for p in visible_projects(user)}
+    if approval is None or approval.project_id not in visible:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Approval not found.")
     return _out(approval)
 
