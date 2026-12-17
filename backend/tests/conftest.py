@@ -21,7 +21,14 @@ import psycopg
 import pytest
 
 # Tests must never message a real person, whatever is in the developer's .env.
-for _name in ("TELEGRAM_BOT_TOKEN", "WHATSAPP_TOKEN", "SMTP_HOST", "LANGFUSE_HOST"):
+for _name in (
+    "TELEGRAM_BOT_TOKEN",
+    "WHATSAPP_TOKEN",
+    "SMTP_HOST",
+    "LANGFUSE_HOST",
+    "CLERK_SECRET_KEY",
+    "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY",
+):
     os.environ[_name] = ""
 
 from app.config import get_settings

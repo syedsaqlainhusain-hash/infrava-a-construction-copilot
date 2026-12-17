@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { API_URL, login } from "@/lib/api";
+import { SignIn } from "@clerk/react";
+import { CLERK_ENABLED } from "@/lib/auth-config";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -17,6 +19,9 @@ export default function LoginPage() {
   const [password, setPassword] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+  // With Clerk on, the password form is the secondary way in (team and
+  // development logins), folded away under the Clerk sign-in.
+  const [showPassword, setShowPassword] = React.useState(!CLERK_ENABLED);
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -45,6 +50,27 @@ export default function LoginPage() {
           <Logo />
         </Link>
 
+        {CLERK_ENABLED && (
+          <div className="mb-5 flex flex-col items-center">
+            <SignIn routing="hash" signUpUrl="/sign-up" fallbackRedirectUrl="/app" />
+            <p className="mt-4 text-center text-[0.8125rem] text-dim">
+              New here?{" "}
+              <Link href="/sign-up" className="focus-ring rounded text-brass-300 hover:text-paper">
+                Sign up and try the demo
+              </Link>
+            </p>
+            {!showPassword && (
+              <button
+                onClick={() => setShowPassword(true)}
+                className="focus-ring mt-3 rounded text-[0.75rem] text-faint hover:text-dim"
+              >
+                Sign in with an Infrava password instead
+              </button>
+            )}
+          </div>
+        )}
+
+        {showPassword && (
         <Card>
           <CardContent className="p-6 sm:p-7">
             <h1 className="font-display text-xl font-semibold tracking-tight text-paper">
@@ -119,6 +145,7 @@ export default function LoginPage() {
             </p>
           </CardContent>
         </Card>
+        )}
 
         <p className="mt-6 text-center text-[0.75rem] text-faint">
           <Link href="/" className="focus-ring rounded transition-colors hover:text-dim">

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
+import { AuthProvider } from "@/components/app/auth-provider";
 
 /* Self-hosted variable fonts (SIL Open Font License) — the build must not
    depend on a font CDN, and no third party sees a visitor request. */
@@ -54,7 +55,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${inter.variable} ${sora.variable} ${mono.variable} h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col bg-ink-950">{children}</body>
+      <body className="flex min-h-full flex-col bg-ink-950">
+        <AuthProvider>{children}</AuthProvider>
+      </body>
     </html>
   );
 }

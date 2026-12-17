@@ -58,7 +58,7 @@ def _upsert_plan(company_id: UUID, project_id: UUID, rows: list[PlanRowIn]) -> i
 def list_plan(
     project_id: UUID, user: CurrentUser, date_from: date | None = None, date_to: date | None = None
 ) -> list[PlanRowOut]:
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     with tenant(user.company_id) as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT * FROM plan_quantities WHERE project_id = %s"
@@ -82,7 +82,7 @@ def list_plan(
 @router.put("/projects/{project_id}/plan")
 def put_plan(project_id: UUID, body: list[PlanRowIn], user: CurrentUser) -> dict:
     """Set planned quantities. The same day and activity replaces the old figure."""
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     require(user.company_id, user.user_id, project_id, PLANNERS, "set the plan")
     if not body or len(body) > 5000:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Send 1 to 5000 rows.")
@@ -102,7 +102,7 @@ async def import_plan(
     project_id: UUID, user: CurrentUser, file: Annotated[UploadFile, File()]
 ) -> dict:
     """Plan from a spreadsheet with date, activity, quantity and unit columns. All or nothing."""
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     require(user.company_id, user.user_id, project_id, PLANNERS, "import the plan")
     data = await file.read()
     if len(data) > MAX_IMPORT_BYTES:
@@ -180,7 +180,7 @@ def store_boq(company_id: UUID, project_id: UUID, document_id: UUID, items: list
 
 @router.get("/projects/{project_id}/boq", response_model=list[BoqItemOut])
 def list_boq(project_id: UUID, user: CurrentUser, q: str | None = None) -> list[BoqItemOut]:
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     with tenant(user.company_id) as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT * FROM boq_items WHERE project_id = %s"
@@ -216,7 +216,7 @@ class BoqSummary(BaseModel):
 
 @router.get("/projects/{project_id}/boq/summary", response_model=BoqSummary)
 def boq_summary(project_id: UUID, user: CurrentUser) -> BoqSummary:
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     with tenant(user.company_id) as conn, conn.cursor() as cur:
         cur.execute("SELECT amount_inr FROM boq_items WHERE project_id = %s", (project_id,))
         amounts = [r["amount_inr"] for r in cur.fetchall()]
@@ -277,7 +277,7 @@ def register_drawing(
 def list_drawings(
     project_id: UUID, user: CurrentUser, include_superseded: bool = False
 ) -> list[DrawingOut]:
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     with tenant(user.company_id) as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT * FROM drawing_register WHERE project_id = %s"

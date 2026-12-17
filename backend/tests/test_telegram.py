@@ -24,6 +24,7 @@ from app.channels.telegram_flow import (
     EDITED,
     NOT_REGISTERED,
     NOT_YOURS,
+    TYPED_NUMBER,
     handle_update,
     telegram_services,
 )
@@ -140,6 +141,12 @@ def test_a_stranger_is_asked_for_their_number_and_shown_nothing(site, tg):
     handle_update({"message": _message(STRANGER, text="cement stock?")}, tg.client)
     assert [m["text"] for m in tg.sent] == [ASK_NUMBER]
     assert tg.sent[0]["reply_markup"]["keyboard"][0][0]["request_contact"] is True
+
+
+def test_a_typed_number_is_told_to_use_the_button_and_does_not_link(site, tg):
+    handle_update({"message": _message(STRANGER, text="+91 98765 43210")}, tg.client)
+    assert [m["text"] for m in tg.sent] == [TYPED_NUMBER]
+    assert lookup_telegram(STRANGER) is None
 
 
 def test_someone_elses_contact_card_does_not_link(site, tg):

@@ -13,7 +13,7 @@ export type Source = "api" | "demo";
 
 export type Result<T> =
   | { ok: true; data: T; source: Source }
-  | { ok: false; error: string; source: Source; unauthorized?: boolean };
+  | { ok: false; error: string; source: Source; unauthorized?: boolean; refused?: boolean };
 
 const TIMEOUT_MS = 20_000;
 
@@ -43,8 +43,26 @@ export function setToken(token: string | null) {
   else window.localStorage.removeItem(TOKEN_KEY);
 }
 
+/**
+ * The token to send. Signed in with Clerk: a fresh session token from Clerk
+ * (they live about a minute, so one is asked for on every call; Clerk caches
+ * and refreshes them). Otherwise the stored Infrava token from password login.
+ */
+type ClerkGlobal = { session?: { getToken: () => Promise<string | null> } | null };
+
+async function bearerToken(): Promise<string | null> {
+  if (typeof window !== "undefined") {
+    const clerk = (window as unknown as { Clerk?: ClerkGlobal }).Clerk;
+    if (clerk?.session) return await clerk.session.getToken();
+  }
+  return getToken();
+}
+
 /** Thrown for 401, so callers can send the user back to sign in. */
 export class Unauthorized extends Error {}
+
+/** Thrown for 403 on /auth/me: signed in, but not let in (e.g. not invited). */
+export class Refused extends Error {}
 
 type CallOptions = RequestInit & { auth?: boolean; raw?: boolean };
 
@@ -55,7 +73,7 @@ async function call<T>(path: string, init: CallOptions = {}): Promise<T> {
   const headers = new Headers(rest.headers);
   if (!raw) headers.set("Content-Type", "application/json");
   if (auth) {
-    const token = getToken();
+    const token = await bearerToken();
     if (token) headers.set("Authorization", `Bearer ${token}`);
   }
 
@@ -72,6 +90,7 @@ async function call<T>(path: string, init: CallOptions = {}): Promise<T> {
         /* response had no JSON body */
       }
       if (res.status === 401) throw new Unauthorized(detail);
+      if (res.status === 403 && path === "/auth/me") throw new Refused(detail);
       throw new Error(detail);
     }
     return (await res.json()) as T;
@@ -81,7 +100,13 @@ async function call<T>(path: string, init: CallOptions = {}): Promise<T> {
 }
 
 function fail<T>(e: unknown): Result<T> {
-  return { ok: false, error: message(e), source: "demo", unauthorized: e instanceof Unauthorized };
+  return {
+    ok: false,
+    error: message(e),
+    source: "demo",
+    unauthorized: e instanceof Unauthorized,
+    refused: e instanceof Refused,
+  };
 }
 
 // ---------- health ----------
@@ -176,7 +201,15 @@ function message(e: unknown): string {
 // ---------- sign in ----------
 
 export type LoginOut = { access_token: string; token_type: string; name: string; email: string };
-export type Me = { user_id: string; company_id: string; name: string; email: string };
+export type Me = {
+  user_id: string;
+  company_id: string;
+  name: string;
+  email: string;
+  is_admin?: boolean;
+  /** A visitor's own sample company: nothing in it is sent anywhere. */
+  is_demo?: boolean;
+};
 
 export async function login(email: string, password: string): Promise<Result<LoginOut>> {
   try {

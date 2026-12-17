@@ -61,7 +61,7 @@ class OverviewOut(BaseModel):
 
 @router.get("/projects/{project_id}/overview", response_model=OverviewOut)
 def overview(project_id: UUID, user: CurrentUser) -> OverviewOut:
-    project = project_or_404(user.company_id, project_id)
+    project = project_or_404(user, project_id)
     today = site_date()
     report = build_report(user.company_id, project_id, today)
 

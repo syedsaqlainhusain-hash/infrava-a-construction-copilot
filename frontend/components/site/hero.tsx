@@ -100,9 +100,9 @@ export function Hero() {
             custom={3}
             className="mt-9 flex flex-wrap items-center gap-3"
           >
-            <Link href="/app">
+            <Link href="/sign-up">
               <Button size="lg">
-                Open the copilot
+                Try the demo
                 <ArrowRight />
               </Button>
             </Link>

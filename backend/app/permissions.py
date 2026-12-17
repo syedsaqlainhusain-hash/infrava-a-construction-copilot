@@ -12,6 +12,9 @@ their role on a project (`project_members`).
 | norms, plan, BOQ               | qs, project_manager                     |
 | store entries, stock counts    | store_keeper, site_engineer, project_manager |
 | members, report recipients     | project_manager                         |
+| correct updates, submit report | site_engineer, project_manager          |
+| upload documents (BOQ: planners)| site_engineer, qs, project_manager      |
+| see a project at all           | its members                             |
 | users, projects, integrations  | company admin only                      |
 """
 
@@ -33,6 +36,9 @@ DEFAULT_APPROVERS = {"project_manager", "admin"}
 PLANNERS = {"qs", "project_manager", "admin"}
 STORE = {"store_keeper", "site_engineer", "project_manager", "admin"}
 MANAGERS = {"project_manager", "admin"}
+# Send site updates for the record, correct them, submit the day's report.
+REPORTERS = {"site_engineer", "project_manager", "admin"}
+UPLOADERS = {"site_engineer", "qs", "project_manager", "admin"}
 
 
 def is_admin(company_id: UUID, user_id: UUID) -> bool:

@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
@@ -41,6 +42,26 @@ class Settings(BaseSettings):
     # published in this repository.
     jwt_secret: str = ""
     jwt_minutes: int = 12 * 60
+
+    # Clerk sign-in (email verification, password reset, two-step login).
+    # Both keys set = on. The publishable key is the web app's, read under
+    # either name so one .env serves both.
+    clerk_secret_key: str = ""
+    clerk_publishable_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("CLERK_PUBLISHABLE_KEY", "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"),
+    )
+    # Infrava's own email + password sign-in. For development and tests;
+    # set ALLOW_PASSWORD_LOGIN=false once everyone signs in with Clerk.
+    allow_password_login: bool = True
+    # A visitor who signs up with Clerk and has not been invited gets a demo
+    # company of their own with sample data (app/demo.py). False: refused.
+    demo_signup: bool = True
+    demo_daily_model_calls: int = 40
+
+    @property
+    def clerk_enabled(self) -> bool:
+        return bool(self.clerk_secret_key and self.clerk_publishable_key)
 
     # Where uploaded documents are kept. The database stores a path relative to
     # this directory, never an absolute one, so the whole store can be moved or

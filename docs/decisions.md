@@ -62,3 +62,15 @@ Decisions made while planning Infrava. **Where this file disagrees with `product
 - WhatsApp stays the goal for wider rollout, because that is what site teams already use. Its code is kept and shares the same conversation (`app/channels/conversation.py`), so switching it on later is configuration, not a rewrite.
 - Unofficial WhatsApp libraries (Baileys, whatsapp-web.js) are ruled out: they break WhatsApp's terms and risk the number being banned.
 - People are identified by the mobile number on their Infrava profile, on both channels.
+
+### Clerk for sign-in
+- People sign in with **Clerk** (the company already has an account): it verifies email addresses, resets passwords, limits guessing and offers two-step login, which we would otherwise build and maintain.
+- Clerk proves *who* someone is; Infrava still decides *which company and projects* they belong to. It stays invite-only: an admin adds a person by email, and a Clerk account is linked to them only through a **verified** email. Anyone else gets "ask your admin".
+- Infrava's own password login stays for development and tests, rate-limited, and is turned off in production with `ALLOW_PASSWORD_LOGIN=false`.
+- Clerk is a hosted service (not open source); the dependency is kept small (`app/clerk.py`, standard JWTs) so it can be swapped for a self-hosted option later.
+
+### Open sign-up gives a demo company
+- Anyone can sign up (Clerk, verified email) to see Infrava. Someone a company has invited lands in that company; anyone else gets **their own demo company** with a filled-in sample project. Visitors never share a company, so nobody sees another visitor's entries.
+- A demo company sends no email, cannot add people or phone numbers (so it cannot claim a real person's email or number), and has daily limits on model use, uploads and projects.
+- If a company later invites someone who tried the demo, the invitation wins and their next sign-in lands in the real company.
+- Turned off with `DEMO_SIGNUP=false`, which makes sign-in invite-only again.

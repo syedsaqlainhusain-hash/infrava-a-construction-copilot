@@ -84,6 +84,10 @@ def deliver_daily_report(
     subject = f"Daily progress report - {row['name']} - {on_date.strftime('%d %b %Y')}"
     recipients = list(row["report_recipients"] or [])
 
+    from app.demo import is_demo
+
+    if is_demo(company_id):
+        return "approved", "Approved. Demo companies don't send email; in a pilot it goes out now."
     if not recipients:
         return "approved", "Approved. Not sent: this project has no report recipients set."
 

@@ -33,10 +33,17 @@ CORE = [
     "schema_reports.sql",
     "schema_platform.sql",
     "schema_telegram.sql",
+    "schema_access.sql",
+    "schema_demo.sql",
 ]
 OPTIONAL_VECTOR = "schema_vector.sql"
 # schema_rls.sql defines current_company(); later policy files rely on it.
-POLICIES = ["schema_rls.sql", "schema_rls_platform.sql"]
+POLICIES = [
+    "schema_rls.sql",
+    "schema_rls_platform.sql",
+    "schema_rls_access.sql",
+    "schema_rls_demo.sql",
+]
 
 _TRACKING_TABLE = """
 CREATE TABLE IF NOT EXISTS schema_migrations (

@@ -9,11 +9,15 @@ import {
   type Me,
   type Project,
 } from "@/lib/api";
+import { useAuthState } from "./auth-provider";
 
-type Status = "loading" | "signed-in" | "signed-out";
+/** "refused": signed in (with Clerk) but the API will not let them in. */
+type Status = "loading" | "signed-in" | "signed-out" | "refused";
 
 type SessionValue = {
   status: Status;
+  /** Why the API refused, when status is "refused". */
+  refusal: string | null;
   me: Me | null;
   projects: Project[];
   project: Project | null;
@@ -25,6 +29,7 @@ type SessionValue = {
 
 const Ctx = React.createContext<SessionValue>({
   status: "loading",
+  refusal: null,
   me: null,
   projects: [],
   project: null,
@@ -45,9 +50,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [projects, setProjects] = React.useState<Project[]>([]);
   const [projectId, setProjectId] = React.useState<string | null>(null);
   const [nonce, setNonce] = React.useState(0);
+  const [refusal, setRefusal] = React.useState<string | null>(null);
+  const auth = useAuthState();
 
   React.useEffect(() => {
     let cancelled = false;
+    // Until Clerk has loaded nobody can tell whether there is a session.
+    if (!auth.ready) return;
 
     // The token is asked about rather than trusted: only the server knows
     // whether it is still valid, so one /auth/me call settles both "is there
@@ -56,8 +65,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     getMe().then(async (who) => {
       if (cancelled) return;
       if (!who.ok) {
-        setStatus("signed-out");
         setMe(null);
+        if (who.refused) {
+          setRefusal(who.error);
+          setStatus("refused");
+        } else {
+          setStatus("signed-out");
+        }
         return;
       }
       setMe(who.data);
@@ -75,7 +89,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [nonce]);
+  }, [nonce, auth.ready, auth.signedIn]);
 
   const selectProject = React.useCallback((id: string) => {
     setProjectId(id);
@@ -84,11 +98,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = React.useCallback(() => {
     clearToken();
+    void auth.signOut();
     setMe(null);
     setProjects([]);
     setProjectId(null);
     setStatus("signed-out");
-  }, []);
+  }, [auth]);
 
   const refresh = React.useCallback(() => {
     setStatus("loading");
@@ -98,8 +113,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const project = projects.find((p) => p.id === projectId) ?? null;
 
   const value = React.useMemo(
-    () => ({ status, me, projects, project, selectProject, signOut, refresh }),
-    [status, me, projects, project, selectProject, signOut, refresh],
+    () => ({ status, refusal, me, projects, project, selectProject, signOut, refresh }),
+    [status, refusal, me, projects, project, selectProject, signOut, refresh],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
@@ -113,7 +128,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
  * signed-out visitor from looking at empty furniture.
  */
 export function RequireSession({ children }: { children: React.ReactNode }) {
-  const { status } = useSession();
+  const { status, refusal, signOut } = useSession();
   const router = useRouter();
 
   React.useEffect(() => {
@@ -121,6 +136,20 @@ export function RequireSession({ children }: { children: React.ReactNode }) {
   }, [status, router]);
 
   if (status === "signed-in") return <>{children}</>;
+
+  if (status === "refused") {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-6 text-center">
+        <p className="max-w-md text-sm text-dim">{refusal}</p>
+        <button
+          onClick={signOut}
+          className="focus-ring rounded-lg px-3 py-1.5 text-sm text-brass-300 hover:text-paper"
+        >
+          Sign out
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen items-center justify-center px-6">

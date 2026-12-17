@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Sidebar } from "@/components/app/sidebar";
 import { Topbar } from "@/components/app/topbar";
+import { DemoBanner } from "@/components/app/demo-banner";
 import { ApiStatusProvider } from "@/components/app/api-status";
 import { RequireSession, SessionProvider } from "@/components/app/session";
 import { PendingCountProvider } from "@/components/app/pending-count";
@@ -33,6 +34,7 @@ export default function AppLayout({ children }: LayoutProps<"/app">) {
               <Sidebar />
               <div className="relative flex min-h-screen flex-1 flex-col lg:pl-[17rem]">
                 <Topbar />
+                <DemoBanner />
                 <main className="flex-1 px-4 py-6 sm:px-6 sm:py-8">
                   <div className="mx-auto w-full max-w-6xl">{children}</div>
                 </main>

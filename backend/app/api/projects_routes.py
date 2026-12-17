@@ -18,7 +18,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 
 from app.agents.documents import answer_question
-from app.api.deps import CurrentUser, project_or_404
+from app.api.deps import CurrentUser, demo_limit, project_or_404, visible_projects
 from app.db.session import tenant
 from app.ingest.parse import UnsupportedFile
 from app.ingest.store import DOC_TYPES, ingest_document
@@ -83,9 +83,7 @@ class AskOut(BaseModel):
 
 @router.get("/projects", response_model=list[ProjectOut])
 def list_projects(user: CurrentUser) -> list[ProjectOut]:
-    with tenant(user.company_id) as conn, conn.cursor() as cur:
-        cur.execute("SELECT id, name, location, client FROM projects ORDER BY name")
-        rows = cur.fetchall()
+    rows = visible_projects(user)
     return [
         ProjectOut(id=str(r["id"]), name=r["name"], location=r["location"], client=r["client"])
         for r in rows
@@ -97,6 +95,12 @@ def create_project_route(body: ProjectIn, user: CurrentUser) -> ProjectOut:
     from app.permissions import require_admin
 
     require_admin(user.company_id, user.user_id, "add projects")
+    from app.demo import DemoLimit, check_new_project
+
+    try:
+        check_new_project(user.company_id)
+    except DemoLimit as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     with tenant(user.company_id) as conn, conn.cursor() as cur:
         cur.execute(
             "INSERT INTO projects (company_id, name, location, client)"
@@ -111,7 +115,7 @@ def create_project_route(body: ProjectIn, user: CurrentUser) -> ProjectOut:
 
 @router.get("/projects/{project_id}/documents", response_model=list[DocumentOut])
 def list_documents(project_id: UUID, user: CurrentUser) -> list[DocumentOut]:
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     with tenant(user.company_id) as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT d.id, d.title, d.doc_type, d.discipline,"
@@ -150,7 +154,13 @@ async def upload_document(
     drawing_number: Annotated[str | None, Form()] = None,
     revision_date: Annotated[date | None, Form()] = None,
 ) -> UploadOut:
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
+    from app.permissions import PLANNERS, UPLOADERS, require
+
+    if doc_type == "boq":
+        require(user.company_id, user.user_id, project_id, PLANNERS, "upload a BOQ")
+    else:
+        require(user.company_id, user.user_id, project_id, UPLOADERS, "upload documents")
     if doc_type not in DOC_TYPES:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -167,6 +177,12 @@ async def upload_document(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="The file is empty."
         )
+    from app.demo import DemoLimit, check_upload
+
+    try:
+        check_upload(user.company_id, len(data))
+    except DemoLimit as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
 
     try:
         result = ingest_document(
@@ -237,7 +253,8 @@ async def upload_document(
 @router.post("/projects/{project_id}/ask", response_model=AskOut)
 def ask(project_id: UUID, body: AskIn, user: CurrentUser) -> AskOut:
     """Answer a question from this project's documents, with citations."""
-    project = project_or_404(user.company_id, project_id)
+    project = project_or_404(user, project_id)
+    demo_limit(user.company_id)
     answer = answer_question(
         user.company_id,
         project_id,

@@ -54,8 +54,13 @@ export function SiteNav() {
 
         <div className="ml-auto flex items-center gap-2">
           <Link href="/app" className="hidden sm:block">
+            <Button variant="ghost" size="sm">
+              Sign in
+            </Button>
+          </Link>
+          <Link href="/sign-up" className="hidden sm:block">
             <Button variant="secondary" size="sm">
-              Open the app
+              Try the demo
             </Button>
           </Link>
           <a href="#pilot" className="hidden sm:block">
@@ -88,11 +93,18 @@ export function SiteNav() {
             </a>
           ))}
           <Link
-            href="/app"
+            href="/sign-up"
             onClick={() => setOpen(false)}
             className="block rounded-xl px-4 py-3 text-sm text-brass-300 hover:bg-brass/10"
           >
-            Open the app
+            Try the demo
+          </Link>
+          <Link
+            href="/app"
+            onClick={() => setOpen(false)}
+            className="block rounded-xl px-4 py-3 text-sm text-dim hover:bg-paper/5 hover:text-paper"
+          >
+            Sign in
           </Link>
         </div>
       ) : null}

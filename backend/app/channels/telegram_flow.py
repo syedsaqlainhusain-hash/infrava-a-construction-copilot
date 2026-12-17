@@ -36,6 +36,12 @@ ASK_NUMBER = (
     "Welcome to Infrava. To connect you to your company, tap 'Share my number' below.\n"
     "It must be the mobile number on your Infrava profile."
 )
+# A typed number proves nothing (it could be anyone's); a shared contact is
+# stamped by Telegram as the sender's own. Say so rather than repeat ASK_NUMBER.
+TYPED_NUMBER = (
+    "Please don't type the number. Tap the 'Share my number' button below "
+    "(if you can't see it, tap the keyboard icon next to the message box)."
+)
 NOT_YOURS = "Please share your own number, using the 'Share my number' button."
 NOT_REGISTERED = (
     "That number is not on any Infrava profile. Ask your company admin to add it, "
@@ -96,7 +102,9 @@ def handle_update(update: dict, client: TelegramClient, services: Services | Non
 
     who = lookup_telegram(telegram_id)
     if who is None:
-        client.send(chat_id, ASK_NUMBER, reply_markup=_SHARE_KEYBOARD)
+        typed = re.sub(r"[\s+\-()]", "", message.get("text") or "")
+        reply = TYPED_NUMBER if typed.isdigit() and len(typed) >= 8 else ASK_NUMBER
+        client.send(chat_id, reply, reply_markup=_SHARE_KEYBOARD)
         return
     if edited:
         client.send(chat_id, EDITED)

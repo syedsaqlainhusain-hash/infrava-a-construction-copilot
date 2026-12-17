@@ -36,7 +36,8 @@ class UserOut(BaseModel):
 class UserIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     email: EmailStr
-    password: str = Field(min_length=8, max_length=200)
+    # Optional: people who sign in with Clerk, or only use Telegram, have none.
+    password: str | None = Field(default=None, min_length=8, max_length=200)
     phone: str | None = None
     is_admin: bool = False
 
@@ -64,9 +65,16 @@ def list_users(user: CurrentUser) -> list[UserOut]:
 @router.post("/users", response_model=UserOut, status_code=status.HTTP_201_CREATED)
 def create_user(body: UserIn, user: CurrentUser) -> UserOut:
     require_admin(user.company_id, user.user_id, "add users")
-    try:
-        normalize_phone(body.phone)
-        p = register_user(
+    from app.demo import is_demo, release_demo_email
+
+    if is_demo(user.company_id):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "The demo is for one person. Book a pilot to add your team.",
+        )
+
+    def register():
+        return register_user(
             user.company_id,
             name=body.name,
             email=str(body.email),
@@ -74,6 +82,17 @@ def create_user(body: UserIn, user: CurrentUser) -> UserOut:
             phone=body.phone,
             is_admin=body.is_admin,
         )
+
+    try:
+        normalize_phone(body.phone)
+        try:
+            p = register()
+        except psycopg.errors.UniqueViolation:
+            # Someone who tried the demo with this email: a real company's
+            # invitation wins, and their next sign-in lands here.
+            if not release_demo_email(str(body.email)):
+                raise
+            p = register()
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     except psycopg.errors.UniqueViolation as exc:
@@ -109,6 +128,15 @@ def update_user(user_id: UUID, body: UserPatch, user: CurrentUser) -> UserOut:
         if body.is_admin is not None:
             cur.execute("UPDATE users SET is_admin = %s WHERE id = %s", (body.is_admin, user_id))
 
+    if "phone" in body.model_fields_set and body.phone:
+        from app.demo import is_demo
+
+        if is_demo(user.company_id):
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Phone numbers (for Telegram and WhatsApp) are for invited companies, "
+                "not the demo.",
+            )
     try:
         if "phone" in body.model_fields_set:
             set_phone(user.company_id, user_id, body.phone)
@@ -143,7 +171,7 @@ class MemberIn(BaseModel):
 
 @router.get("/projects/{project_id}/members", response_model=list[MemberOut])
 def list_members(project_id: UUID, user: CurrentUser) -> list[MemberOut]:
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     with tenant(user.company_id) as conn, conn.cursor() as cur:
         cur.execute(
             "SELECT u.id, u.name, u.email, u.phone, m.role FROM project_members m"
@@ -161,7 +189,7 @@ def list_members(project_id: UUID, user: CurrentUser) -> list[MemberOut]:
 
 @router.put("/projects/{project_id}/members/{member_id}", response_model=MemberOut)
 def set_member(project_id: UUID, member_id: UUID, body: MemberIn, user: CurrentUser) -> MemberOut:
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     require(user.company_id, user.user_id, project_id, MANAGERS, "manage project members")
     if body.role not in ROLES:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown role.")
@@ -186,7 +214,7 @@ def set_member(project_id: UUID, member_id: UUID, body: MemberIn, user: CurrentU
 
 @router.delete("/projects/{project_id}/members/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_member(project_id: UUID, member_id: UUID, user: CurrentUser) -> None:
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     require(user.company_id, user.user_id, project_id, MANAGERS, "manage project members")
     with tenant(user.company_id) as conn, conn.cursor() as cur:
         cur.execute(
@@ -221,7 +249,7 @@ class ProjectSettingsOut(BaseModel):
 
 @router.get("/projects/{project_id}/settings", response_model=ProjectSettingsOut)
 def project_settings(project_id: UUID, user: CurrentUser) -> ProjectSettingsOut:
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     with tenant(user.company_id) as conn, conn.cursor() as cur:
         cur.execute("SELECT * FROM projects WHERE id = %s", (project_id,))
         r = cur.fetchone()
@@ -237,7 +265,7 @@ def project_settings(project_id: UUID, user: CurrentUser) -> ProjectSettingsOut:
 @router.patch("/projects/{project_id}", response_model=ProjectSettingsOut)
 def update_project(project_id: UUID, body: ProjectPatch, user: CurrentUser) -> ProjectSettingsOut:
     """Rename a project or set who receives its approved daily report."""
-    project_or_404(user.company_id, project_id)
+    project_or_404(user, project_id)
     require(user.company_id, user.user_id, project_id, MANAGERS, "change project settings")
     fields = body.model_dump(exclude_unset=True)
     if "report_recipients" in fields:
