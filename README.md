@@ -17,10 +17,10 @@ A **Coordinator** routes every incoming message to the right agent. Agents draft
 ## Stack (open-source first)
 
 - **Backend:** Python 3.12+, FastAPI, LangGraph
-- **Models:** Groq API (`gpt-oss-120b`, `gpt-oss-20b`, `llama-3.1-8b-instant`, `whisper-large-v3`), behind one adapter so models can be swapped for self-hosted Qwen later
+- **Models:** Groq API (`gpt-oss-120b`, `gpt-oss-20b`, `whisper-large-v3`), behind one adapter so models can be swapped for self-hosted Qwen later
 - **Data:** PostgreSQL 16 + pgvector, Valkey (Redis-compatible), Celery
 - **Documents:** Docling, pypdf, bge-m3 embeddings
-- **Frontend:** Next.js, TypeScript, Tailwind, shadcn/ui (to be scaffolded)
+- **Frontend:** Next.js, TypeScript, Tailwind, shadcn-style components (in `frontend/`)
 - **Tracing:** Langfuse (self-hosted)
 
 ## Quick start
@@ -34,7 +34,9 @@ cd backend
 python -m venv .venv
 # Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"
-cp ../.env.example ../.env   # then fill in GROQ_API_KEY
+cp ../.env.example ../.env   # then fill in GROQ_API_KEY and JWT_SECRET
+python -m app.db.migrate     # apply the schema (safe to re-run)
+python -m scripts.seed_demo  # demo company, user and documents
 uvicorn app.main:app --reload
 
 # 3. Tests
@@ -61,5 +63,5 @@ infrava/
 │   │   ├── tools/         # Deterministic tools (material calculations)
 │   │   └── db/schema.sql  # Database schema
 │   └── tests/
-└── frontend/              # Next.js app (next step)
+└── frontend/              # Next.js web app
 ```
