@@ -8,11 +8,15 @@ a self-hosted Qwen behind vLLM tomorrow (just change LLM_BASE_URL and model ids)
 from __future__ import annotations
 
 import json
+import logging
+from datetime import UTC, datetime
 from typing import Literal
 
 import httpx
 
 from app.config import get_settings
+
+log = logging.getLogger(__name__)
 
 Role = Literal["router", "extractor", "writer", "reviewer"]
 
@@ -50,15 +54,43 @@ def chat(
     }
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
-    resp = httpx.post(
-        f"{s.llm_base_url}/chat/completions",
-        headers={"Authorization": f"Bearer {s.groq_api_key}"},
-        json=payload,
-        timeout=timeout,
-    )
+    started = datetime.now(UTC)
+    try:
+        resp = httpx.post(
+            f"{s.llm_base_url}/chat/completions",
+            headers={"Authorization": f"Bearer {s.groq_api_key}"},
+            json=payload,
+            timeout=timeout,
+        )
+    except httpx.HTTPError as exc:
+        _trace(role, payload["model"], messages, None, started, error=str(exc))
+        raise LLMError(f"Model unreachable: {exc}") from exc
     if resp.status_code != 200:
+        _trace(role, payload["model"], messages, None, started, error=resp.text[:300])
         raise LLMError(f"Model call failed ({resp.status_code}): {resp.text[:300]}")
-    return resp.json()["choices"][0]["message"]["content"]
+    body = resp.json()
+    text = body["choices"][0]["message"]["content"]
+    _trace(role, payload["model"], messages, text, started, usage=body.get("usage"))
+    return text
+
+
+def _trace(role, model, messages, output, started, *, usage=None, error=None) -> None:
+    """Report the call to Langfuse when configured. Never raises."""
+    try:
+        from app.integrations.tracing import trace_generation
+
+        trace_generation(
+            role=role,
+            model=model,
+            messages=messages,
+            output=output,
+            started=started,
+            ended=datetime.now(UTC),
+            usage=usage,
+            error=error,
+        )
+    except Exception as exc:  # noqa: BLE001 - tracing is never worth failing a request
+        log.debug("trace not sent: %s", exc)
 
 
 def chat_json(role: Role, messages: list[dict[str, str]], **kwargs) -> dict:
@@ -81,13 +113,16 @@ def transcribe(audio_bytes: bytes, filename: str, language: str | None = None) -
     data = {"model": s.model_stt}
     if language:
         data["language"] = language
-    resp = httpx.post(
-        f"{s.llm_base_url}/audio/transcriptions",
-        headers={"Authorization": f"Bearer {s.groq_api_key}"},
-        files={"file": (filename, audio_bytes)},
-        data=data,
-        timeout=120.0,
-    )
+    try:
+        resp = httpx.post(
+            f"{s.llm_base_url}/audio/transcriptions",
+            headers={"Authorization": f"Bearer {s.groq_api_key}"},
+            files={"file": (filename, audio_bytes)},
+            data=data,
+            timeout=120.0,
+        )
+    except httpx.HTTPError as exc:
+        raise LLMError(f"Transcription service unreachable: {exc}") from exc
     if resp.status_code != 200:
         raise LLMError(f"Transcription failed ({resp.status_code}): {resp.text[:300]}")
     return resp.json()["text"]

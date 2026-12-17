@@ -41,13 +41,17 @@ cd backend && pip install -e ".[dev]"
 python -m app.db.migrate             # apply the schema (idempotent)
 python -m scripts.seed_demo          # demo company, user and documents
 uvicorn app.main:app --reload        # API on :8000, docs at /docs
+python -m scripts.telegram_bot       # Telegram bot (one copy only)
+python -m scripts.set_phone <email> <mobile>   # lets someone link Telegram
 pytest                               # tests (own database, emptied per run)
 ruff check . && ruff format .        # lint and format
 ```
 
 Without Docker, PostgreSQL 16 can be run from the Windows binary archive with
 no administrator rights: `initdb -D <data>` then
-`postgres -D <data> -p 5432`. pgvector is not in that build, so
+`postgres -D <data> -p 5432`. On this machine that install lives in
+`backend/var/` (git-ignored): start it with
+`backend/var/pgsql/bin/pg_ctl -D backend/var/pgdata -l backend/var/pg.log start`. pgvector is not in that build, so
 `schema_vector.sql` is skipped and retrieval uses full-text search only --
 a supported configuration, not a broken one.
 
@@ -71,7 +75,18 @@ a supported configuration, not a broken one.
 - `backend/app/tools/reports.py` — daily report maths (merge, total, compare with plan)
 - `backend/app/agents/site_report.py` — Daily Site Report: record, extract, redraft
 - `backend/app/agents/report_approval.py` — submitting a day's report, once per day
-- `backend/app/api/` — routes (health, chat, WhatsApp webhook)
+- `backend/app/tools/reconciliation.py` — reconciliation over recorded data: units, norms, stock (pure)
+- `backend/app/agents/materials.py` — Material Reconciliation agent: load, reconcile, store run, render
+- `backend/app/permissions.py` — roles per project; who may approve, plan, enter store data
+- `backend/app/delivery.py` — emails an approved report; the only outbound path
+- `backend/app/channels/conversation.py` — the conversation itself: project, voice, photos, commands, approvals
+- `backend/app/channels/telegram_flow.py`, `whatsapp_flow.py` — who is writing on each app; Telegram linking and buttons
+- `backend/app/integrations/` — Telegram, WhatsApp Cloud API, SMTP, Langfuse clients (off until configured)
+- `backend/app/ingest/tables.py`, `boq.py` — spreadsheet import; BOQ rows copied exactly
+- `backend/app/db/schema_platform.sql` — users/roles, norms units, runs, messages; policies in `schema_rls_platform.sql`
+- `backend/scripts/create_app_role.py` — hosted Postgres: creates the non-bypass app login
+- `backend/app/api/` — routes: chat, WhatsApp webhook, projects, reports, approvals,
+  materials, planning (plan/BOQ/drawings), people, overview
 
 ## Conventions
 
@@ -92,48 +107,47 @@ a supported configuration, not a broken one.
 
 ## Status
 
-Working end to end: sign-in (scrypt + JWT; the company comes from the token,
-never from the request), tenant isolation enforced by Postgres row-level
-security, document ingestion (PDF/XLSX/text to clause- and sheet-sized
-chunks), hybrid retrieval (full text OR-ed by lexeme, plus literal matching
-for identifiers like B-412 and clause 5.2), and the **Document Intelligence**
-agent with the citation check done in code. The Coordinator routes real
-messages, including Hinglish. The material reconciliation tool is tested but
-still uses `EXAMPLE_NORMS` rather than the `consumption_norms` table.
+Working end to end, all against the real database (no tests skipped
+when Postgres is up):
 
-The web app is wired to that backend, not to fixtures: sign-in, the project
-switcher, the document list, uploads, cited answers, the copilot and the
-approval queue all read and write the real API, and a decision taken in the
-browser resumes the paused LangGraph thread.
+- **Sign-in and tenancy.** scrypt + JWT; company from the token only; Postgres
+  row-level security on every tenant table. The first user of a company is its
+  admin. Roles per project (`project_members`) gate approving, planning and
+  store entries (`app/permissions.py`).
+- **Document Intelligence.** Ingestion (PDF/XLSX/text), hybrid retrieval, cited
+  answers with the citation check in code. BOQ spreadsheets are also read into
+  `boq_items` (quantities copied exactly, amounts never multiplied out), and
+  drawings uploaded with a number and revision go on the register, superseding
+  the previous revision.
+- **Daily Site Report.** Updates -> extraction -> report rebuilt in code,
+  compared with `plan_quantities` (settable by API or spreadsheet import).
+  Submitted once a day; a permitted approver decides; on approval it is emailed
+  to the project's `report_recipients` and marked `sent` only if the mail server
+  took it. What is emailed is the exact text that was approved; later updates
+  are left out. A rejected report can be corrected and resubmitted. Every
+  attempt is in `outbound_messages`.
+- **Material Reconciliation.** Real: work done from the daily reports x norms
+  from `consumption_norms` (project overrides company), actual from stock
+  counts or issues less returns. Exact matching on activity names and aliases,
+  exact unit handling (no bag->kg), gaps named rather than filled. Runs are
+  stored. A material question in chat or WhatsApp runs it; no model call.
+- **Telegram (the live site channel since 2026-12-18).** Long polling, so no
+  public address is needed. A person links once by sharing their own number,
+  which must be on their profile; removing it there ends access. Private chats
+  only. Project and approve/send-back buttons; permission checked on each press.
+- **WhatsApp two-way (built, on hold: Meta blocked account setup).** Signed webhook -> sender looked up in `phone_directory`
+  -> dedupe by message id -> project chosen by the person -> voice notes
+  transcribed -> same workflow as the web -> reply sent. Commands in code:
+  `project`, `approvals`, `approve 1`, `reject 1 reason`, `help`.
+- **Overview, integrations.** `/projects/{id}/overview` computes the dashboard;
+  `/integrations` shows which services are configured, never their keys.
+  Model calls are traced to Langfuse when configured.
 
-The **Daily Site Report** agent is real. A message from site is stored in
-`site_updates`, extracted into structured items, and the day's report is
-rebuilt from every stored extraction -- totals, duplicate handling and the
-comparison against `plan_quantities` all computed in `app/tools/reports.py`,
-never by the model. Material movements are written to `material_movements`,
-which is what reconciliation will read. Recording an update queues nothing;
-the report is submitted once a day via
-`POST /projects/{id}/reports/{date}/submit`, and approving it marks it
-approved, never sent.
+Not built yet: semantic search (needs pgvector + bge-m3 embeddings), reading
+challan photos (needs the vision model), Celery workers (webhook work runs in
+FastAPI background tasks), WhatsApp template messages for sending reports
+outside the 24-hour window, editing a draft during approval, reminders.
 
-The one piece of prose the model writes -- the summary -- is checked number by
-number against the computed data, and discarded if it contains a figure that
-is not there. That is rule 2's citation check applied to rule 1.
+Next: point the frontend's Overview at `/overview`; move to Supabase (Mumbai)
+with `scripts/create_app_role.py`; embeddings once pgvector is available.
 
-The Daily reports page shows that report: plan comparison, work, labour,
-materials, equipment, issues and what is still pending, with a Submit button
-that puts it in the approval queue. A material entry from the store is a site
-update and goes to the same agent, so a challan is recorded rather than
-answered by a stub.
-
-Stubs: the Material Reconciliation **agent** (the maths is real and tested but
-still reads `EXAMPLE_NORMS` rather than `consumption_norms`, and nothing yet
-reconciles the movements the report agent now records; a material *question*
-says so plainly instead of pretending). The Overview page is still fixtures.
-Nothing populates
-`boq_items`, `drawing_register` or `consumption_norms`. Semantic search waits
-on pgvector. No WhatsApp replies, no voice notes (`transcribe()` is written
-but never called), no Celery workers, no Langfuse.
-
-Next: the Material Reconciliation agent, which now has real movements to read,
-then WhatsApp two-way so site can send these updates by voice.

@@ -146,16 +146,70 @@ def read_token(token: str) -> Principal:
     )
 
 
+def normalize_phone(phone: str | None) -> str | None:
+    """Digits only, country code first: the form WhatsApp sends in `from`.
+
+    A ten-digit Indian mobile number gets 91 in front. Anything else must
+    already carry its country code; guessing one would register a stranger.
+    """
+    if phone is None:
+        return None
+    digits = "".join(ch for ch in phone if ch.isdigit())
+    if not digits:
+        return None
+    if len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    if len(digits) == 10:
+        digits = "91" + digits
+    if not 11 <= len(digits) <= 15:
+        raise ValueError("phone must be a mobile number with its country code")
+    return digits
+
+
+def set_phone(company_id: UUID, user_id: UUID, phone: str | None) -> str | None:
+    """Set a user's phone and keep the WhatsApp directory in step with it."""
+    digits = normalize_phone(phone)
+    with tenant(company_id) as conn, conn.cursor() as cur:
+        cur.execute("UPDATE users SET phone = %s WHERE id = %s", (digits, user_id))
+        # The directory sits outside the tenant policies (see
+        # schema_platform.sql), so it is only ever written here, after the
+        # user row above has been found under this company's policy.
+        if cur.rowcount != 1:
+            raise ValueError("user not found")
+        cur.execute("DELETE FROM phone_directory WHERE user_id = %s", (user_id,))
+        if digits:
+            cur.execute(
+                "INSERT INTO phone_directory (phone, user_id, company_id) VALUES (%s, %s, %s)",
+                (digits, user_id, company_id),
+            )
+    return digits
+
+
 def register_user(
-    company_id: UUID, *, name: str, email: str, password: str, phone: str | None = None
+    company_id: UUID,
+    *,
+    name: str,
+    email: str,
+    password: str,
+    phone: str | None = None,
+    is_admin: bool | None = None,
 ) -> Principal:
-    """Create a user in a company, with a password."""
+    """Create a user in a company, with a password.
+
+    `is_admin=None` makes the first user of a company its admin, so a new
+    company always has someone who can add the rest.
+    """
     email = email.strip().lower()
+    digits = normalize_phone(phone)
     user_id = uuid4()
     with tenant(company_id) as conn, conn.cursor() as cur:
+        if is_admin is None:
+            cur.execute("SELECT 1 FROM users LIMIT 1")
+            is_admin = cur.fetchone() is None
         cur.execute(
-            "INSERT INTO users (id, company_id, name, email, phone) VALUES (%s, %s, %s, %s, %s)",
-            (user_id, company_id, name, email, phone),
+            "INSERT INTO users (id, company_id, name, email, phone, is_admin)"
+            " VALUES (%s, %s, %s, %s, %s, %s)",
+            (user_id, company_id, name, email, digits, is_admin),
         )
         # Credentials live outside the tenant policies; see schema_auth.sql.
         cur.execute(
@@ -163,7 +217,93 @@ def register_user(
             " VALUES (%s, %s, %s, %s)",
             (user_id, company_id, email, hash_password(password)),
         )
+        if digits:
+            cur.execute(
+                "INSERT INTO phone_directory (phone, user_id, company_id) VALUES (%s, %s, %s)",
+                (digits, user_id, company_id),
+            )
     return Principal(user_id=user_id, company_id=company_id, email=email, name=name)
+
+
+def set_password(company_id: UUID, user_id: UUID, password: str) -> None:
+    """Replace a user's password. The user must belong to `company_id`."""
+    with tenant(company_id) as conn, conn.cursor() as cur:
+        cur.execute("SELECT 1 FROM users WHERE id = %s", (user_id,))
+        if cur.fetchone() is None:
+            raise ValueError("user not found")
+        cur.execute(
+            "UPDATE auth_credentials SET password_hash = %s WHERE user_id = %s AND company_id = %s",
+            (hash_password(password), user_id, company_id),
+        )
+
+
+def _digits(phone: str) -> str:
+    return "".join(ch for ch in phone if ch.isdigit())
+
+
+def lookup_phone(phone: str) -> tuple[UUID, UUID] | None:
+    """(company_id, user_id) for the number a message came from, or None.
+
+    Unscoped by necessity, like authenticate(): the company is the answer.
+
+    Compared exactly as the channel gives it, country code included. Running
+    it through normalize_phone would put 91 in front of a ten-digit foreign
+    number (65 9123 4567) and turn it into some Indian colleague's.
+    """
+    digits = _digits(phone)
+    if not digits:
+        return None
+    with connection() as conn, conn.cursor() as cur:
+        cur.execute("SELECT company_id, user_id FROM phone_directory WHERE phone = %s", (digits,))
+        row = cur.fetchone()
+    return (row["company_id"], row["user_id"]) if row else None
+
+
+def link_telegram(telegram_user_id: int, phone: str) -> str | None:
+    """Link a Telegram account to the profile holding `phone`. Returns their name.
+
+    The caller must have checked that the number is the sender's own. None
+    means no profile has that number.
+    """
+    who = lookup_phone(phone)
+    if who is None:
+        return None
+    company_id, user_id = who
+    with tenant(company_id) as conn, conn.cursor() as cur:
+        # One account per person and one person per account: a new link
+        # replaces either side's old one.
+        cur.execute(
+            "DELETE FROM telegram_links WHERE telegram_user_id = %s OR user_id = %s",
+            (telegram_user_id, user_id),
+        )
+        cur.execute(
+            "INSERT INTO telegram_links (telegram_user_id, user_id, phone) VALUES (%s, %s, %s)",
+            (telegram_user_id, user_id, _digits(phone)),
+        )
+        cur.execute(
+            "INSERT INTO audit_log (company_id, actor, action, item_type, item_id)"
+            " VALUES (%s, %s, 'telegram.linked', 'user', %s)",
+            (company_id, f"user:{user_id}", user_id),
+        )
+        cur.execute("SELECT name FROM users WHERE id = %s", (user_id,))
+        return cur.fetchone()["name"]
+
+
+def lookup_telegram(telegram_user_id: int) -> tuple[UUID, UUID] | None:
+    """(company_id, user_id) for a linked Telegram account, or None.
+
+    Joined to phone_directory on the number it was linked with, so changing or
+    removing that number in Infrava ends access here too.
+    """
+    with connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT d.company_id, d.user_id FROM telegram_links t"
+            " JOIN phone_directory d ON d.phone = t.phone AND d.user_id = t.user_id"
+            " WHERE t.telegram_user_id = %s",
+            (telegram_user_id,),
+        )
+        row = cur.fetchone()
+    return (row["company_id"], row["user_id"]) if row else None
 
 
 def authenticate(email: str, password: str) -> Principal:

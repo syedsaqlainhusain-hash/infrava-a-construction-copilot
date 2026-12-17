@@ -43,7 +43,7 @@ log = logging.getLogger(__name__)
 # day's report; on a UTC server it would silently land on the next one.
 SITE_TZ = ZoneInfo("Asia/Kolkata")
 
-CHANNELS = {"whatsapp", "web", "email"}
+CHANNELS = {"whatsapp", "telegram", "web", "email"}
 KINDS = {"text", "voice", "photo", "file"}
 
 # Any run of digits, with optional decimals and thousands separators.
@@ -291,6 +291,10 @@ def known_activities(company_id: UUID | str, project_id: UUID | str, on_date: da
             for e in day_extractions(company_id, project_id, on_date)
             for w in e.work_done
         },
+        # Names the consumption norms know. Without them "Slab casting L7"
+        # comes back with the level inside the name, matches no norm, and
+        # the cement poured into it cannot be reconciled.
+        _norm_activity_names(company_id, project_id),
     ):
         for name in source:
             key = name.strip().casefold()
@@ -298,6 +302,22 @@ def known_activities(company_id: UUID | str, project_id: UUID | str, on_date: da
                 seen.add(key)
                 names.append(name.strip())
     return names
+
+
+def _norm_activity_names(company_id: UUID | str, project_id: UUID | str) -> dict[str, int]:
+    """Activity names and aliases from the project's and company's norms."""
+    with tenant(company_id) as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT activity, aliases FROM consumption_norms"
+            " WHERE project_id = %s OR project_id IS NULL",
+            (project_id,),
+        )
+        rows = cur.fetchall()
+    out: dict[str, int] = {}
+    for r in rows:
+        for name in [r["activity"], *(r["aliases"] or [])]:
+            out[name] = 0
+    return out
 
 
 def build_report(company_id: UUID | str, project_id: UUID | str, on_date: date) -> MergedReport:

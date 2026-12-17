@@ -54,3 +54,11 @@ Decisions made while planning Infrava. **Where this file disagrees with `product
 - WhatsApp Business API vs own mobile app for site input.
 - Pricing: per project, per site or per user.
 - Hosting region and data-residency commitments.
+
+## 2026-12-18
+
+### Telegram before WhatsApp
+- Meta blocked setting up the WhatsApp Business account, so the site channel for building, demos and the first pilot is a **Telegram bot**. It needs no business verification, costs nothing, and works without a public address.
+- WhatsApp stays the goal for wider rollout, because that is what site teams already use. Its code is kept and shares the same conversation (`app/channels/conversation.py`), so switching it on later is configuration, not a rewrite.
+- Unofficial WhatsApp libraries (Baileys, whatsapp-web.js) are ruled out: they break WhatsApp's terms and risk the number being banned.
+- People are identified by the mobile number on their Infrava profile, on both channels.

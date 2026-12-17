@@ -1,8 +1,8 @@
 """LangGraph workflow: classify -> route to an agent -> (approval) -> done.
 
-document_agent and site_report_agent are real. Material entries go to the
-site report agent, which records the movement; material *questions* still
-have no agent, because reconciliation is not built.
+document_agent, site_report_agent and material_agent are real. Material
+entries go to the site report agent, which records the movement; material
+questions go to reconciliation, which reads those movements.
 
 Every node reads company_id from the state, never from the message. The caller
 puts it there from the signed token, so a workflow cannot be talked into
@@ -12,6 +12,7 @@ acting for another company by what someone types.
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Any, TypedDict
 from uuid import UUID
 
@@ -52,6 +53,13 @@ class FlowState(TypedDict, total=False):
     approval_title: str
     approved: bool | None
     approval_comment: str | None
+    # Where the message came from. A WhatsApp message carries its own id and
+    # timestamp: the id makes a redelivery harmless, the timestamp files a
+    # late message under the day it was sent.
+    channel: str
+    kind: str
+    external_id: str
+    received_at: str
 
 
 def classify_node(state: FlowState, config) -> FlowState:
@@ -134,6 +142,10 @@ def site_report_agent(state: FlowState, config) -> FlowState:
             project_name=state.get("project_name") or "this project",
             sender_id=state.get("user_id"),
             sender_name=state.get("sender_role") or "site",
+            channel=state.get("channel") or "web",
+            kind=state.get("kind") or "text",
+            external_id=state.get("external_id"),
+            when=datetime.fromisoformat(state["received_at"]) if state.get("received_at") else None,
             chat_json_fn=config.get("configurable", {}).get("chat_json"),
             chat_fn=config.get("configurable", {}).get("chat"),
         )
@@ -162,20 +174,33 @@ def site_report_agent(state: FlowState, config) -> FlowState:
     }
 
 
-def material_agent(state: FlowState) -> FlowState:
-    """Material questions. Reconciliation is not built, and this says so.
+def material_agent(state: FlowState, config) -> FlowState:
+    """Material questions: reconcile month to date and reply with the result.
 
-    The reconciliation maths exists and is tested (app/tools/materials.py),
-    but nothing yet feeds it the recorded movements and the consumption norms,
-    so there is no answer to give. Saying that is better than a stub reply
-    that reads like the work happened.
+    No model call. The reply is rendered from the reconciliation, which is
+    computed in Python from recorded work, movements and the company's norms
+    (rule 1). A run is stored either way, so the figures in the reply can be
+    traced later.
     """
+    company_id = state.get("company_id")
+    project_id = state.get("project_id")
+    if not company_id or not project_id:
+        return {"reply": NO_PROJECT, "needs_approval": False}
+
+    from app.agents.materials import (
+        ReconciliationError,
+        render_reconciliation,
+        run_reconciliation,
+    )
+
+    try:
+        _, result = run_reconciliation(
+            UUID(company_id), UUID(project_id), created_by=state.get("user_id")
+        )
+    except ReconciliationError as exc:
+        return {"reply": str(exc), "needs_approval": False}
     return {
-        "reply": (
-            "I cannot reconcile materials yet -- that agent is not built. "
-            "Deliveries and issues you send are recorded against the day's "
-            "report, and you can see them under Daily reports."
-        ),
+        "reply": render_reconciliation(result, project_name=state.get("project_name") or ""),
         "needs_approval": False,
     }
 
@@ -237,8 +262,7 @@ def _route(state: FlowState) -> str:
         # store keeper's challan was answered politely and then dropped --
         # not recorded, not even stored as a message.
         "material_entry": "site_report_agent",
-        # A *question* about materials needs reconciliation, which is not
-        # built. That route stays honest rather than recording anything.
+        # A *question* about materials is answered by reconciliation.
         "material_query": "material_agent",
         "unclear": "clarify",
         "approval_reply": "other",

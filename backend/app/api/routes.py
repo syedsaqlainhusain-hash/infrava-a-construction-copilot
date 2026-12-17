@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import uuid
 from uuid import UUID
 
@@ -16,6 +17,7 @@ from app.api.deps import CurrentUser, project_or_404
 from app.config import get_settings
 from app.tools.materials import EXAMPLE_NORMS, MaterialStock, ReconciliationRow, WorkDone, reconcile
 
+log = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -113,12 +115,19 @@ def _valid_signature(body: bytes, signature: str | None) -> bool:
     return hmac.compare_digest(expected, signature.removeprefix("sha256="))
 
 
-def _handle_whatsapp_text(sender: str, text: str) -> None:
-    # TODO: look up sender -> company/project/role, dedupe by message id, reply via Cloud API.
-    get_shared_graph().invoke(
-        {"message": text, "sender_role": "site_engineer", "project_id": "demo"},
-        config={"configurable": {"thread_id": f"wa-{sender}-{uuid.uuid4()}"}},
-    )
+def _handle_whatsapp(msg) -> None:
+    """Run one message through the conversation flow. Never raises.
+
+    Runs after the webhook has answered 200: WhatsApp retries anything slower
+    than a few seconds, and a retry is harmless (the flow dedupes by message
+    id) but wasteful.
+    """
+    from app.channels.whatsapp_flow import handle_inbound
+
+    try:
+        handle_inbound(msg)
+    except Exception:
+        log.exception("WhatsApp message %s could not be handled", msg.message_id)
 
 
 @router.post("/webhooks/whatsapp")
@@ -127,14 +136,14 @@ async def whatsapp_incoming(
     background: BackgroundTasks,
     x_hub_signature_256: str | None = Header(default=None),
 ) -> dict:
+    """Receive messages from Meta. Signed with the app secret, or refused."""
+    from app.integrations.whatsapp import parse_webhook
+
     raw = await request.body()
     if not _valid_signature(raw, x_hub_signature_256):
         raise HTTPException(status_code=401, detail="Bad signature")
     payload = await request.json()
-    for entry in payload.get("entry", []):
-        for change in entry.get("changes", []):
-            for msg in change.get("value", {}).get("messages", []):
-                if msg.get("type") == "text":
-                    background.add_task(_handle_whatsapp_text, msg["from"], msg["text"]["body"])
+    for msg in parse_webhook(payload):
+        background.add_task(_handle_whatsapp, msg)
     # Acknowledge fast; work continues in the background.
     return {"status": "received"}

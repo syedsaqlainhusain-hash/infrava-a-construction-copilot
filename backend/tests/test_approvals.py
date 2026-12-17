@@ -293,11 +293,13 @@ def test_a_material_entry_is_recorded_not_dropped(company):
     assert rows[0]["challan_no"] == "CH-9001"
 
 
-def test_a_material_question_says_plainly_it_cannot_answer(company):
-    """No stub reply that reads like the work happened."""
+def test_a_material_question_is_answered_by_reconciliation(company):
+    """Answered from recorded data, with no model call after routing."""
     company_id, project_id = company
+    calls = []
 
     def route_query(role, messages, **kwargs):
+        calls.append(role)
         return {
             "intent": "material_query",
             "language": "en",
@@ -314,4 +316,10 @@ def test_a_material_question_says_plainly_it_cannot_answer(company):
         },
         config={"configurable": {"thread_id": "material-query-1", "chat_json": route_query}},
     )
-    assert "cannot reconcile materials yet" in out["reply"]
+    assert out["reply"].startswith("Material reconciliation")
+    assert calls == ["router"], "reconciliation numbers come from code, not the model"
+    with tenant(company_id) as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT count(*) AS n FROM reconciliation_runs WHERE project_id = %s", (project_id,)
+        )
+        assert cur.fetchone()["n"] >= 1, "every run is stored so its figures can be traced"
