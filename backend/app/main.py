@@ -4,6 +4,10 @@ from fastapi.responses import JSONResponse
 
 from app.api.approvals_routes import router as approvals_router
 from app.api.auth_routes import router as auth_router
+from app.api.materials_routes import router as materials_router
+from app.api.overview_routes import router as overview_router
+from app.api.people_routes import router as people_router
+from app.api.planning_routes import router as planning_router
 from app.api.projects_routes import router as projects_router
 from app.api.reports_routes import router as reports_router
 from app.api.routes import router
@@ -22,7 +26,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -44,3 +48,7 @@ app.include_router(auth_router)
 app.include_router(projects_router)
 app.include_router(reports_router)
 app.include_router(approvals_router)
+app.include_router(materials_router)
+app.include_router(planning_router)
+app.include_router(people_router)
+app.include_router(overview_router)

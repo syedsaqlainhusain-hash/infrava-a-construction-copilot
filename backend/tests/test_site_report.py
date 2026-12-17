@@ -334,7 +334,7 @@ def test_a_late_evening_update_belongs_to_that_day_in_india():
 def test_an_unknown_channel_is_refused(project):
     company_id, project_id = project
     with pytest.raises(SiteReportError):
-        record_update(company_id, project_id, text="hi", channel="telegram")
+        record_update(company_id, project_id, text="hi", channel="sms")
 
 
 # ------------------------------------------------- reusing activity names
@@ -383,6 +383,23 @@ def test_known_activities_include_the_plan_even_before_any_work(project):
             (company_id, project_id, today),
         )
     assert "Waterproofing" in known_activities(company_id, project_id, today)
+
+
+def test_known_activities_include_norm_names_and_aliases(project):
+    """So 'slab casting L7' comes back as 'Slab casting' at L7, and reconciles."""
+    from app.agents.site_report import known_activities
+
+    company_id, project_id = project
+    with tenant(company_id) as conn, conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO consumption_norms"
+            " (company_id, project_id, activity, aliases, material, qty_per_unit, unit)"
+            " VALUES (%s, %s, 'RCC M25', ARRAY['Slab casting'], 'Cement', 8, 'bag')",
+            (company_id, project_id),
+        )
+    names = known_activities(company_id, project_id, site_date())
+    assert "RCC M25" in names
+    assert "Slab casting" in names
 
 
 def test_the_prompt_teaches_indian_site_units(project):

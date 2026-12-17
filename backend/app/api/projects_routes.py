@@ -10,6 +10,7 @@ it does not confirm that the id exists elsewhere.
 from __future__ import annotations
 
 import logging
+from datetime import date
 from typing import Annotated
 from uuid import UUID
 
@@ -57,6 +58,8 @@ class UploadOut(BaseModel):
     chunks: int
     duplicate: bool
     message: str
+    boq_items: int = 0
+    registered_drawing: str | None = None
 
 
 class AskIn(BaseModel):
@@ -91,6 +94,9 @@ def list_projects(user: CurrentUser) -> list[ProjectOut]:
 
 @router.post("/projects", response_model=ProjectOut, status_code=status.HTTP_201_CREATED)
 def create_project_route(body: ProjectIn, user: CurrentUser) -> ProjectOut:
+    from app.permissions import require_admin
+
+    require_admin(user.company_id, user.user_id, "add projects")
     with tenant(user.company_id) as conn, conn.cursor() as cur:
         cur.execute(
             "INSERT INTO projects (company_id, name, location, client)"
@@ -141,6 +147,8 @@ async def upload_document(
     title: Annotated[str | None, Form()] = None,
     discipline: Annotated[str | None, Form()] = None,
     revision: Annotated[str | None, Form()] = None,
+    drawing_number: Annotated[str | None, Form()] = None,
+    revision_date: Annotated[date | None, Form()] = None,
 ) -> UploadOut:
     project_or_404(user.company_id, project_id)
     if doc_type not in DOC_TYPES:
@@ -182,12 +190,47 @@ async def upload_document(
         if result.duplicate
         else f"Indexed {result.chunks} chunks from {result.pages} pages."
     )
+
+    # A BOQ spreadsheet is also read into boq_items, row by row, in code.
+    boq_count = 0
+    if doc_type == "boq" and not result.duplicate:
+        from app.api.planning_routes import store_boq
+        from app.ingest.boq import parse_boq
+        from app.ingest.tables import TableError, read_sheets
+
+        try:
+            items = parse_boq(read_sheets(data, file.filename or "boq.xlsx"))
+            boq_count = store_boq(user.company_id, project_id, result.document_id, items)
+            message += f" Read {boq_count} BOQ items."
+        except TableError as exc:
+            message += f" BOQ items not read: {exc}"
+
+    # A drawing with a number and revision goes on the register, and the
+    # previous revision of that number is marked superseded.
+    registered = None
+    if doc_type == "drawing" and drawing_number and revision and not result.duplicate:
+        from app.api.planning_routes import register_drawing
+
+        register_drawing(
+            user.company_id,
+            project_id,
+            result.document_id,
+            drawing_number=drawing_number,
+            revision=revision,
+            title=title,
+            revision_date=revision_date,
+        )
+        registered = f"{drawing_number.strip()} rev {revision.strip()}"
+        message += f" Registered {registered} as current."
+
     return UploadOut(
         document_id=str(result.document_id),
         pages=result.pages,
         chunks=result.chunks,
         duplicate=result.duplicate,
         message=message,
+        boq_items=boq_count,
+        registered_drawing=registered,
     )
 
 

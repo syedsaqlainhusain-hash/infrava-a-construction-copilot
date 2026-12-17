@@ -71,6 +71,9 @@ def main() -> None:
     if existing:
         company_id = existing["company_id"]
         print(f"demo company already exists ({company_id})")
+        # Companies seeded before admins existed: make the demo user admin.
+        with tenant(company_id) as conn, conn.cursor() as cur:
+            cur.execute("UPDATE users SET is_admin = true WHERE id = %s", (existing["user_id"],))
         with tenant(company_id) as conn, conn.cursor() as cur:
             cur.execute("SELECT id FROM projects WHERE name = %s", (PROJECT,))
             row = cur.fetchone()
@@ -96,6 +99,63 @@ def main() -> None:
         )
         state = "already indexed" if result.duplicate else f"{result.chunks} chunks indexed"
         print(f"  {title}: {state}")
+        if doc_type == "drawing" and not result.duplicate:
+            from app.api.planning_routes import register_drawing
+
+            register_drawing(
+                company_id,
+                project_id,
+                result.document_id,
+                drawing_number="S-204",
+                revision="C",
+                title=title,
+            )
+
+    # Demo norms, clearly labelled. A real project's come from its own mix
+    # designs or rate analysis (docs/decisions.md); these let the demo run.
+    from app.api.materials_routes import NormIn, _upsert_norms
+
+    _upsert_norms(
+        company_id,
+        project_id,
+        [
+            NormIn(
+                activity="RCC M25",
+                aliases=["slab casting", "slab pour", "column casting"],
+                material="Cement",
+                qty_per_unit=8,
+                unit="bag",
+                work_unit="m3",
+                source="DEMO VALUE - replace with your mix design",
+            ),
+            NormIn(
+                activity="RCC M25",
+                material="Sand",
+                qty_per_unit=0.42,
+                unit="m3",
+                work_unit="m3",
+                source="DEMO VALUE - replace with your mix design",
+            ),
+            NormIn(
+                activity="RCC M25",
+                material="Aggregate",
+                qty_per_unit=0.84,
+                unit="m3",
+                work_unit="m3",
+                source="DEMO VALUE - replace with your mix design",
+            ),
+            NormIn(
+                activity="Brickwork 230",
+                aliases=["brickwork"],
+                material="Bricks",
+                qty_per_unit=500,
+                unit="nos",
+                work_unit="m3",
+                source="DEMO VALUE - replace with your rate analysis",
+            ),
+        ],
+    )
+    print("  demo consumption norms: set (labelled DEMO VALUE)")
 
     print()
     print(f"project id : {project_id}")

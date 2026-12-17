@@ -26,9 +26,17 @@ SQL_DIR = Path(__file__).parent
 
 # Order matters: tables, then the optional vector column, then the policies
 # that protect them.
-CORE = ["schema.sql", "schema_auth.sql", "schema_approvals.sql", "schema_reports.sql"]
+CORE = [
+    "schema.sql",
+    "schema_auth.sql",
+    "schema_approvals.sql",
+    "schema_reports.sql",
+    "schema_platform.sql",
+    "schema_telegram.sql",
+]
 OPTIONAL_VECTOR = "schema_vector.sql"
-POLICIES = ["schema_rls.sql"]
+# schema_rls.sql defines current_company(); later policy files rely on it.
+POLICIES = ["schema_rls.sql", "schema_rls_platform.sql"]
 
 _TRACKING_TABLE = """
 CREATE TABLE IF NOT EXISTS schema_migrations (

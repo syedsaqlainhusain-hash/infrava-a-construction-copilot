@@ -52,6 +52,38 @@ class Settings(BaseSettings):
     whatsapp_phone_number_id: str = ""
     whatsapp_verify_token: str = "change-me"
     whatsapp_app_secret: str = ""
+    whatsapp_api_version: str = "v21.0"
+    whatsapp_api_base: str = "https://graph.facebook.com"
+
+    # Telegram bot (from @BotFather). Run it with `python -m scripts.telegram_bot`.
+    telegram_bot_token: str = ""
+    telegram_api_base: str = "https://api.telegram.org"
+
+    # Email, for sending approved reports. Empty host = email is off, and an
+    # approved report stays "approved" rather than pretending to be sent.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""  # defaults to smtp_user
+    smtp_starttls: bool = True
+
+    # Tracing (self-hosted Langfuse). All three set = on; otherwise off.
+    langfuse_host: str = ""
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+
+    @property
+    def whatsapp_enabled(self) -> bool:
+        return bool(self.whatsapp_token and self.whatsapp_phone_number_id)
+
+    @property
+    def email_enabled(self) -> bool:
+        return bool(self.smtp_host)
+
+    @property
+    def langfuse_enabled(self) -> bool:
+        return bool(self.langfuse_host and self.langfuse_public_key and self.langfuse_secret_key)
 
 
 @lru_cache

@@ -28,6 +28,8 @@ class MeOut(BaseModel):
     company_id: str
     name: str
     email: str
+    is_admin: bool = False
+    phone: str | None = None
 
 
 @router.post("/login", response_model=LoginOut)
@@ -49,9 +51,16 @@ def login(body: LoginIn) -> LoginOut:
 
 @router.get("/me", response_model=MeOut)
 def me(user: CurrentUser) -> MeOut:
+    from app.db.session import tenant
+
+    with tenant(user.company_id) as conn, conn.cursor() as cur:
+        cur.execute("SELECT is_admin, phone FROM users WHERE id = %s", (user.user_id,))
+        row = cur.fetchone() or {}
     return MeOut(
         user_id=str(user.user_id),
         company_id=str(user.company_id),
         name=user.name,
         email=user.email,
+        is_admin=bool(row.get("is_admin")),
+        phone=row.get("phone"),
     )

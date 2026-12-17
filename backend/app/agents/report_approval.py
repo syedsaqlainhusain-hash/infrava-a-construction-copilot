@@ -11,8 +11,8 @@ place a report is submitted. The thread id is derived from the project and
 the date rather than generated, which makes submitting twice land on the same
 pause instead of a second one.
 
-Rule 3 is unchanged by the move. Nothing here sends a report; approving marks
-it approved, and sending it on is still a step nobody has built.
+Rule 3 is unchanged by the move. A report is emailed only from `_finish`,
+which runs after a person approved it, and only to the project's recipients.
 """
 
 from __future__ import annotations
@@ -50,8 +50,26 @@ THREAD_PREFIX = "report:"
 
 
 def thread_for(project_id: UUID | str, on_date: date) -> str:
-    """One pause per project per day, by construction."""
+    """One pause per project per day. After a rejection, see _open_thread."""
     return f"{THREAD_PREFIX}{project_id}:{on_date.isoformat()}"
+
+
+def _open_thread(company_id: UUID, project_id: UUID, on_date: date) -> str:
+    """The thread this submission waits on.
+
+    A report sent back and corrected is a new request. Reusing its thread
+    would find the old, already rejected row and queue nothing, so each
+    rejection moves the next submission to a thread of its own.
+    """
+    base = thread_for(project_id, on_date)
+    with tenant(company_id) as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT count(*) AS n FROM approvals"
+            " WHERE (thread_id = %s OR starts_with(thread_id, %s)) AND status = 'rejected'",
+            (base, base + ":"),
+        )
+        rejected = cur.fetchone()["n"]
+    return f"{base}:{rejected + 1}" if rejected else base
 
 
 def _gate(state: SubmitState, config) -> SubmitState:
@@ -73,19 +91,33 @@ def _gate(state: SubmitState, config) -> SubmitState:
 
 
 def _finish(state: SubmitState) -> SubmitState:
-    """Record the outcome on the report itself.
+    """Record the outcome on the report, and deliver it if approved.
 
-    An approved report becomes 'approved', not 'sent': nothing has sent it.
-    A report sent back returns to 'draft', so the day can be corrected and
-    submitted again.
+    Approved -> 'approved', then emailed to the project's report recipients
+    (app/delivery.py), which marks it 'sent' only if the mail server took it.
+    Sent back -> 'draft', so the day can be corrected and submitted again.
+
+    Delivery happens here, after the interrupt, and nowhere else: the only
+    path to an outgoing report runs through a person's decision (rule 3).
     """
-    status = "approved" if state.get("approved") else "draft"
-    with tenant(UUID(state["company_id"])) as conn, conn.cursor() as cur:
+    approved = bool(state.get("approved"))
+    status = "approved" if approved else "draft"
+    company_id = UUID(state["company_id"])
+    project_id = UUID(state["project_id"])
+    with tenant(company_id) as conn, conn.cursor() as cur:
         cur.execute(
             "UPDATE daily_reports SET status = %s, updated_at = now()"
             " WHERE project_id = %s AND report_date = %s",
-            (status, UUID(state["project_id"]), state["report_date"]),
+            (status, project_id, state["report_date"]),
         )
+    if approved:
+        from app.delivery import deliver_daily_report
+
+        try:
+            deliver_daily_report(company_id, project_id, date.fromisoformat(state["report_date"]))
+        except Exception:
+            # The approval stands; delivery can be retried from the API.
+            log.exception("approved report could not be delivered")
     return {}
 
 
@@ -116,7 +148,7 @@ def submit_for_approval(
     project_name: str = "",
 ) -> str:
     """Put the day's report in the queue. Returns the thread it waits on."""
-    thread_id = thread_for(project_id, on_date)
+    thread_id = _open_thread(company_id, project_id, on_date)
     with tenant(company_id) as conn, conn.cursor() as cur:
         cur.execute(
             "UPDATE daily_reports SET status = 'awaiting_approval', updated_at = now()"

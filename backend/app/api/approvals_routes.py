@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import CurrentUser
 from app.approvals import ApprovalError, decide, get_approval, list_approvals
+from app.permissions import approvers_for, require
 
 router = APIRouter(prefix="/approvals", tags=["approvals"])
 
@@ -80,7 +81,22 @@ def read_one(approval_id: UUID, user: CurrentUser) -> ApprovalOut:
 
 @router.post("/{approval_id}/decide", response_model=ApprovalOut)
 def decide_route(approval_id: UUID, body: DecisionIn, user: CurrentUser) -> ApprovalOut:
-    """Approve or send back. The workflow continues only from here."""
+    """Approve or send back. The workflow continues only from here.
+
+    Only someone allowed to sign this kind of item off on its project may
+    decide it: a site engineer approves their daily report, a project manager
+    anything else (blueprint, "Who approves what").
+    """
+    approval = get_approval(user.company_id, approval_id)
+    if approval is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Approval not found.")
+    require(
+        user.company_id,
+        user.user_id,
+        approval.project_id,
+        approvers_for(approval.item_type),
+        f"decide a {approval.item_type.replace('_', ' ')}",
+    )
     try:
         decided = decide(
             user.company_id,

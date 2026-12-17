@@ -13,7 +13,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 
-from app.agents.report_approval import submit_for_approval, thread_for
+from app.agents.report_approval import submit_for_approval
 from app.agents.site_report import build_report, render_report, site_date
 from app.api.deps import CurrentUser, project_or_404
 from app.db.session import tenant
@@ -88,7 +88,7 @@ def submit_report(project_id: UUID, on_date: date, user: CurrentUser) -> SubmitO
         )
 
     report = build_report(user.company_id, project_id, on_date)
-    submit_for_approval(
+    thread_id = submit_for_approval(
         user.company_id,
         project_id,
         on_date,
@@ -98,6 +98,6 @@ def submit_report(project_id: UUID, on_date: date, user: CurrentUser) -> SubmitO
     return SubmitOut(
         report_date=on_date,
         status=_status(user.company_id, project_id, on_date),
-        approval_thread=thread_for(project_id, on_date),
+        approval_thread=thread_id,
         message="In the approval queue. It is not sent to anyone until a person approves it.",
     )
