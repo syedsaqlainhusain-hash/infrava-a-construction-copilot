@@ -13,3 +13,7 @@ uploads/
 # Uploaded documents (local file store)
 var/
 backend/var/
+
+# Personal Claude Code settings
+.claude/settings.local.json
+.mcp.json
