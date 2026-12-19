@@ -90,10 +90,16 @@ infrava/
 │   │   ├── main.py        # FastAPI app
 │   │   ├── config.py      # Settings from .env
 │   │   ├── llm.py         # Model adapter (Groq today, Qwen later)
-│   │   ├── api/           # Routes: health, chat, WhatsApp webhook
+│   │   ├── embeddings.py  # bge-m3, run locally
+│   │   ├── reminders.py   # Telegram reminders
+│   │   ├── delivery.py    # Emails an approved report, nothing else
+│   │   ├── api/           # Routes: projects, reports, approvals, materials, people
 │   │   ├── agents/        # Coordinator, prompts, LangGraph workflow
-│   │   ├── tools/         # Deterministic tools (material calculations)
-│   │   └── db/schema.sql  # Database schema
+│   │   ├── channels/      # The conversation on Telegram and WhatsApp
+│   │   ├── ingest/        # Parse, chunk and store documents
+│   │   ├── tools/         # Calculations, search and the PDF: no model
+│   │   └── db/            # Schema, tenant policies, migrations
+│   ├── scripts/           # Seeding, the bot, one-off setup
 │   └── tests/
 └── frontend/              # Next.js web app
 ```
