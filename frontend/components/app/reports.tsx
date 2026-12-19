@@ -21,13 +21,16 @@ import { Button } from "@/components/ui/button";
 import { PageHeader } from "./page-header";
 import { useSession } from "./session";
 import { useRefreshPending } from "./pending-count";
+import { SiteUpdates } from "./site-updates";
 import {
   downloadReportPdf,
   getReport,
+  listSiteUpdates,
   submitReport,
   type DailyReport,
   type PlanRow,
   type ReportStatus,
+  type SiteUpdate,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -67,6 +70,7 @@ export function Reports() {
     projectId: string;
     day: string | undefined;
     report: DailyReport | null;
+    updates: SiteUpdate[];
     error: string | null;
   } | null>(null);
   const [reload, setReload] = React.useState(0);
@@ -80,12 +84,14 @@ export function Reports() {
   React.useEffect(() => {
     if (!projectId || sessionStatus !== "signed-in") return;
     let cancelled = false;
-    getReport(projectId, day).then((res) => {
+    getReport(projectId, day).then(async (res) => {
+      const sent = res.ok ? await listSiteUpdates(projectId, res.data.report_date) : null;
       if (cancelled) return;
       setLoaded({
         projectId,
         day,
         report: res.ok ? res.data : null,
+        updates: sent?.ok ? sent.data : [],
         error: res.ok ? null : res.error,
       });
     });
@@ -238,9 +244,9 @@ export function Reports() {
             {empty ? (
               <CardContent>
                 <p className="text-[0.875rem] leading-relaxed text-dim">
-                  Nothing came in from site for this day. Send an update from the
-                  Copilot — in English, Hindi or Hinglish — and the report
-                  builds itself from it.
+                  {current?.updates.length
+                    ? "What site sent is below, but nothing in it has been read as work, labour or material yet. Send those as a message or voice note, in English, Hindi or Hinglish, and the report builds itself."
+                    : "Nothing came in from site for this day. Send an update from the Copilot or Telegram, in English, Hindi or Hinglish, and the report builds itself from it."}
                 </p>
               </CardContent>
             ) : null}
@@ -409,6 +415,10 @@ export function Reports() {
                 gap with a plausible number.
               </p>
             </Section>
+          ) : null}
+
+          {projectId ? (
+            <SiteUpdates projectId={projectId} updates={current?.updates ?? []} />
           ) : null}
         </>
       ) : null}

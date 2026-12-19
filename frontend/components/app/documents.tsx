@@ -24,6 +24,7 @@ import { PageHeader } from "./page-header";
 import { useSession } from "./session";
 import {
   ask,
+  citedPlace,
   listDocuments,
   uploadDocument,
   type AskOut,
@@ -314,7 +315,7 @@ function AnswerCard({
                   {[
                     c.revision,
                     c.page !== null ? `page ${c.page}` : null,
-                    c.clause ? `cl. ${c.clause}` : null,
+                    citedPlace(c),
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -424,8 +425,8 @@ function UploadButton({
           ))}
         </select>
         <p className="mt-1.5 text-[0.6875rem] leading-relaxed text-faint">
-          Specifications, contracts and minutes are split by clause; drawings
-          and BOQ sheets by sheet. The type decides how it is chunked, so it
+          Specifications, contracts and minutes are split by clause, a BOQ by
+          item, and drawings by sheet. The type decides how it is chunked, so it
           decides how it can be cited.
         </p>
       </div>
