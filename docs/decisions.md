@@ -74,3 +74,21 @@ Decisions made while planning Infrava. **Where this file disagrees with `product
 - A demo company sends no email, cannot add people or phone numbers (so it cannot claim a real person's email or number), and has daily limits on model use, uploads and projects.
 - If a company later invites someone who tried the demo, the invitation wins and their next sign-in lands in the real company.
 - Turned off with `DEMO_SIGNUP=false`, which makes sign-in invite-only again.
+
+## 2026-12-20
+
+### Supabase for the database
+- Hosted PostgreSQL on **Supabase, Mumbai (ap-south-1)**: data stays in India, pgvector is included, and it is plain Postgres, so moving to another host stays possible.
+- Only the database is used. Sign-in stays with Clerk, and the web app talks to our API, never to Supabase directly.
+- The app logs in as `infrava_app`, which cannot bypass row-level security. The admin password is used once to create that login and is not kept.
+- Tests never run against it. They refuse any host that is not this machine.
+
+### Embeddings run on our own server
+- **bge-m3** through ONNX Runtime with 8-bit weights: no document text goes to an outside service, no cost per question, no PyTorch. About 570 MB on disk and a similar amount of memory.
+- Word search stays the first leg. Vector results are merged by rank, and an exact mark such as B-412 still comes first.
+
+### The PDF is the approved text
+- The PDF is laid out from the text the approver read, not rebuilt from data, so it can never disagree with what was approved. This is why the blueprint's docxtpl and WeasyPrint are not used; **ReportLab** (BSD) is. A customer's own template is a later step.
+
+### Reminders ask, never act
+- Times follow the blueprint (5:30 pm and 9 pm). The wording is fixed, not written by a model. A report nobody approves stays unsent, however many reminders go out.
