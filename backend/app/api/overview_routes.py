@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from app.agents.site_report import build_report, site_date
 from app.api.deps import CurrentUser, project_or_404
 from app.db.session import tenant
+from app.tools.reports import PlanRow
 
 router = APIRouter(tags=["overview"])
 
@@ -26,6 +27,8 @@ class TodayOut(BaseModel):
     labour_total: int
     work_items: int
     behind_plan: list[str]
+    against_plan: list[PlanRow]
+    weather: str
     issues: int
 
 
@@ -137,6 +140,8 @@ def overview(project_id: UUID, user: CurrentUser) -> OverviewOut:
             labour_total=report.labour_total,
             work_items=len(report.work_done),
             behind_plan=[p.activity for p in report.against_plan if p.behind],
+            against_plan=report.against_plan,
+            weather=report.weather,
             issues=len(report.issues),
         ),
         pending_approvals=counts["a"],
