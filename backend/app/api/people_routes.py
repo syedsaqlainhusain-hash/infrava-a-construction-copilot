@@ -341,9 +341,11 @@ def integrations(user: CurrentUser) -> list[IntegrationStatus]:
         IntegrationStatus(
             name="telegram",
             configured=bool(s.telegram_bot_token),
-            detail="Bot token set; start it with: python -m scripts.telegram_bot"
-            if s.telegram_bot_token
-            else "TELEGRAM_BOT_TOKEN not set",
+            detail="TELEGRAM_BOT_TOKEN not set"
+            if not s.telegram_bot_token
+            else "Bot runs with the API"
+            if s.run_telegram_bot
+            else "Bot token set; start it with: python -m scripts.telegram_bot",
         ),
         IntegrationStatus(
             name="whatsapp",
