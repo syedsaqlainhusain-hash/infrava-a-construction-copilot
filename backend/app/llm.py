@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -21,8 +22,33 @@ log = logging.getLogger(__name__)
 Role = Literal["router", "extractor", "writer", "reviewer"]
 
 
+# The provider's per-minute limit (429) usually clears in a few seconds. Wait it
+# out, but not past what the web app allows a request (20 seconds).
+MAX_RATE_LIMIT_WAIT = 10.0
+BUSY = "The AI service is busy (its per-minute limit was reached). Please try again in a minute."
+
+
 class LLMError(RuntimeError):
     pass
+
+
+def _post(url: str, **kwargs) -> httpx.Response:
+    """POST, waiting and retrying while the provider says it is over its rate limit."""
+    waited = 0.0
+    while True:
+        resp = httpx.post(url, **kwargs)
+        if resp.status_code != 429:
+            return resp
+        try:
+            wait = max(float(resp.headers.get("retry-after", "")), 0.5)
+        except ValueError:
+            wait = 3.0
+        if waited + wait > MAX_RATE_LIMIT_WAIT:
+            # Logged, not shown: the provider's text names our account.
+            log.warning("model rate limit: %s", resp.text[:300])
+            raise LLMError(BUSY)
+        time.sleep(wait)
+        waited += wait
 
 
 def _model_for(role: Role) -> str:
@@ -56,7 +82,7 @@ def chat(
         payload["response_format"] = {"type": "json_object"}
     started = datetime.now(UTC)
     try:
-        resp = httpx.post(
+        resp = _post(
             f"{s.llm_base_url}/chat/completions",
             headers={"Authorization": f"Bearer {s.groq_api_key}"},
             json=payload,
@@ -131,7 +157,7 @@ def transcribe(audio_bytes: bytes, filename: str, language: str | None = None) -
     if language:
         data["language"] = language
     try:
-        resp = httpx.post(
+        resp = _post(
             f"{s.llm_base_url}/audio/transcriptions",
             headers={"Authorization": f"Bearer {s.groq_api_key}"},
             files={"file": (filename, audio_bytes)},
