@@ -65,6 +65,18 @@ cd ../backend && pytest
 
 Open http://localhost:3000 for the web app and http://localhost:8000/docs for the API.
 
+## On Telegram
+
+Link once by sharing your own number, which must be on your Infrava profile. Then send text, voice notes or photos, or:
+
+| Send | To |
+| --- | --- |
+| `project` | see or change your project |
+| `approvals` | read what is waiting and approve it or send it back |
+| `pdf` | get the latest daily report as a PDF |
+| `reminders off` / `reminders on` | stop or start your reminders |
+| `help` | see all of this |
+
 ## Project layout
 
 ```
