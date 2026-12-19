@@ -14,6 +14,10 @@ uploads/
 var/
 backend/var/
 
+# Pilot requests: people's contact details
+/pilot-requests.xlsx
+/.pilot-requests.tmp.xlsx
+
 # Personal Claude Code settings
 .claude/settings.local.json
 .mcp.json
