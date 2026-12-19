@@ -20,6 +20,7 @@ Site and office teams talk to Infrava through WhatsApp and a web app. A Coordina
 
 - `docs/decisions.md`: latest decisions on scope, stack and keys. **Wins over the other docs where they differ.**
 - `docs/mvp-blueprint.md`: step-by-step workflow, prompts, requirements and acceptance tests for each agent; data model; approvals; test sets; 12-week plan. Note: it was written with Claude models and an RFI agent; use the Groq stack and Material Reconciliation agent from `decisions.md` instead.
+- `docs/hosting.md`: how to deploy, and the settings each host needs.
 - `docs/product-brief.md`: problem, customers, full agent vision, competitors, roadmap.
 
 Before building an agent, read its section in `docs/mvp-blueprint.md` and follow its workflow steps, prompts and acceptance tests.
@@ -72,6 +73,8 @@ a supported configuration, not a broken one.
 - `backend/app/auth.py` — scrypt passwords, JWT sessions (dev and tests)
 - `backend/app/clerk.py` — Clerk sign-in: token checks, linking a Clerk account to an invited user
 - `backend/app/demo.py` — demo companies for visitors who sign up: sample data, limits, no email
+- `backend/app/pilots.py` — pilot requests; approving one creates the customer's own company (owner only: `PLATFORM_OWNERS`, Clerk sign-in)
+- `backend/app/pilot_sheet.py` — copies pilot requests into an Excel file (`PILOT_REQUESTS_XLSX`), keeping what was added by hand
 - `backend/app/agents/corrections.py` — correcting or excluding a wrong site update, with history
 - `backend/app/ingest/` — parse, chunk and store documents
 - `backend/app/tools/search.py` — hybrid retrieval (words, identifiers, meaning), returns citable chunks
@@ -88,8 +91,11 @@ a supported configuration, not a broken one.
 - `backend/app/reminders.py` — Telegram reminders, sent by the bot process
 - `backend/app/channels/conversation.py` — the conversation itself: project, voice, photos, commands, approvals
 - `backend/app/channels/telegram_flow.py`, `whatsapp_flow.py` — who is writing on each app; Telegram linking and buttons
+- `backend/app/channels/telegram_poll.py` — the bot's loop; run by the script, or inside the API when hosted
 - `backend/app/integrations/` — Telegram, WhatsApp Cloud API, SMTP, Langfuse clients (off until configured)
 - `backend/app/ingest/tables.py`, `boq.py` — spreadsheet import; BOQ rows copied exactly
+- `backend/app/ingest/boq_text.py` — splits a BOQ into items (one chunk each) and reads PDF BOQs; unclear rows are listed, never guessed
+- `backend/scripts/rechunk_boqs.py` — splits and embeds stored BOQs again after the rules change
 - `backend/app/db/schema_platform.sql` — users/roles, norms units, runs, messages; policies in `schema_rls_platform.sql`
 - `backend/scripts/create_app_role.py` — hosted Postgres: creates the non-bypass app login
 - `backend/app/api/` — routes: chat, WhatsApp webhook, projects, reports, approvals,
@@ -127,12 +133,19 @@ when Postgres is up):
   and its members (others get 404). Roles per project (`project_members`) gate
   approving, planning, uploading, submitting, correcting and store entries
   (`app/permissions.py`).
+- **Pilot customers.** The site's pilot form saves a request (`pilot_requests`:
+  no `company_id`, visible only through `platform()` in `db/session.py`). The
+  owner approves on `/app/pilots`, which creates the company, its first project
+  and its admin, who gets in by signing in with the same verified email. Nothing
+  is sent to them automatically. `/app/setup` is where they edit the project, import
+  the plan and norms, add people with roles, and set who receives the report.
 - **Corrections and resending.** A wrong site update is corrected or excluded
   (never deleted; before/after and reason kept), its stock movements rewritten
   and the day's report rebuilt; an approved day is locked. An approved report
   can be emailed again, always with the approved text.
 - **Document Intelligence.** Ingestion (PDF/XLSX/text), hybrid retrieval, cited
-  answers with the citation check in code. BOQ spreadsheets are also read into
+  answers with the citation check in code. BOQs (spreadsheet or PDF
+  with text) are indexed one chunk per item and read into
   `boq_items` (quantities copied exactly, amounts never multiplied out), and
   drawings uploaded with a number and revision go on the register, superseding
   the previous revision.
@@ -182,8 +195,9 @@ when Postgres is up):
 Not built yet: reading
 challan photos (needs the vision model), Celery workers (webhook work runs in
 FastAPI background tasks), WhatsApp template messages for sending reports
-outside the 24-hour window, editing a draft during approval, and the Materials
-page of the web app on recorded data (it still shows a worked example).
+outside the 24-hour window, and editing a draft during approval.
 
-Next: hosting (API and bot on Railway, web app on Vercel).
+Hosting: set up in code, not yet deployed. API and bot in one Railway service
+(`backend/Dockerfile`, `RUN_TELEGRAM_BOT`), web app on Vercel. Steps in
+`docs/hosting.md`.
 

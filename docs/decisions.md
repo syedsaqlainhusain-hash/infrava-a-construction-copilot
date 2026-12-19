@@ -42,7 +42,7 @@ Decisions made while planning Infrava. **Where this file disagrees with `product
 | Auth | Keycloak or Supabase Auth |
 | Tracing | Langfuse, self-hosted (not LangSmith) |
 | Frontend | Next.js, TypeScript, Tailwind, shadcn/ui |
-| Hosting | Docker. Render/Vercel have no India region; prefer a Mumbai region host if customers need data in India |
+| Hosting | Web app on Vercel; API and bot on Railway in Docker, Singapore (no India region). Move the API to a Mumbai host if customers need uploaded files kept in India. See `hosting.md` |
 
 ### API keys
 - Required: `GROQ_API_KEY`, WhatsApp Cloud API token, email (SMTP) credentials.

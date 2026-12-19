@@ -65,6 +65,8 @@ cd ../backend && pytest
 
 Open http://localhost:3000 for the web app and http://localhost:8000/docs for the API.
 
+To put it online, see [docs/hosting.md](docs/hosting.md).
+
 ## On Telegram
 
 Link once by sharing your own number, which must be on your Infrava profile. Then send text, voice notes or photos, or:
