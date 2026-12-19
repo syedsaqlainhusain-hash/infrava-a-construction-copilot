@@ -59,7 +59,7 @@ export default function LoginPage() {
                 Sign up and try the demo
               </Link>
             </p>
-            {!showPassword && (
+            {!showPassword && process.env.NODE_ENV === "development" && (
               <button
                 onClick={() => setShowPassword(true)}
                 className="focus-ring mt-3 rounded text-[0.75rem] text-faint hover:text-dim"
