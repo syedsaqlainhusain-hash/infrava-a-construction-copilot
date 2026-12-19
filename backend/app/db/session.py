@@ -91,6 +91,18 @@ def tenant(company_id: UUID | str) -> Iterator[psycopg.Connection]:
         yield conn
 
 
+@contextmanager
+def platform() -> Iterator[psycopg.Connection]:
+    """A connection for Infrava's own records (pilot_requests), not any company's.
+
+    It opens one table and no tenant's: the tenant policies compare against
+    app.company_id, which is not set here. Used only by app/pilots.py.
+    """
+    with get_pool().connection() as conn:
+        conn.execute("SELECT set_config('app.platform', 'on', true)")
+        yield conn
+
+
 def database_ready() -> bool:
     """True if the database answers. Used by /health; never raises."""
     try:

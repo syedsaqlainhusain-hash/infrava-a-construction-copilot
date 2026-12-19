@@ -36,6 +36,7 @@ CORE = [
     "schema_access.sql",
     "schema_demo.sql",
     "schema_reminders.sql",
+    "schema_pilots.sql",
 ]
 OPTIONAL_VECTOR = "schema_vector.sql"
 # schema_rls.sql defines current_company(); later policy files rely on it.
@@ -45,6 +46,7 @@ POLICIES = [
     "schema_rls_access.sql",
     "schema_rls_demo.sql",
     "schema_rls_reminders.sql",
+    "schema_rls_pilots.sql",
 ]
 
 _TRACKING_TABLE = """
