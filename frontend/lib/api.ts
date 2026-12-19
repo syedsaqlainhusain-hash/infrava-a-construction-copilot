@@ -66,7 +66,12 @@ export class Refused extends Error {}
 
 type CallOptions = RequestInit & { auth?: boolean; raw?: boolean };
 
-async function call<T>(path: string, init: CallOptions = {}): Promise<T> {
+/** Make a request and hand the successful response to `read`, within one timeout. */
+async function request<T>(
+  path: string,
+  init: CallOptions,
+  read: (res: Response) => Promise<T>,
+): Promise<T> {
   if (!API_URL) throw new Error("NEXT_PUBLIC_API_URL is not set");
 
   const { auth = true, raw = false, ...rest } = init;
@@ -93,10 +98,14 @@ async function call<T>(path: string, init: CallOptions = {}): Promise<T> {
       if (res.status === 403 && path === "/auth/me") throw new Refused(detail);
       throw new Error(detail);
     }
-    return (await res.json()) as T;
+    return await read(res);
   } finally {
     clearTimeout(timer);
   }
+}
+
+function call<T>(path: string, init: CallOptions = {}): Promise<T> {
+  return request(path, init, async (res) => (await res.json()) as T);
 }
 
 function fail<T>(e: unknown): Result<T> {
@@ -438,6 +447,88 @@ export async function getReport(projectId: string, day?: string): Promise<Result
       ? `/projects/${projectId}/reports/${day}`
       : `/projects/${projectId}/reports`;
     return { ok: true, data: await call<DailyReport>(path), source: "api" };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/**
+ * Download a day's report as a PDF. Fetched rather than linked to, because the
+ * request needs the session token and a plain link cannot carry one.
+ */
+export async function downloadReportPdf(projectId: string, day: string): Promise<Result<null>> {
+  try {
+    const { blob, name } = await request(
+      `/projects/${projectId}/reports/${day}/pdf`,
+      {},
+      async (res) => ({
+        blob: await res.blob(),
+        name:
+          /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ??
+          `DPR-${day}.pdf`,
+      }),
+    );
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+    URL.revokeObjectURL(url);
+    return { ok: true, data: null, source: "api" };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ---------- overview ----------
+
+export type Overview = {
+  project_id: string;
+  project_name: string;
+  today: {
+    report_date: string;
+    report_status: ReportStatus;
+    updates: number;
+    labour_total: number;
+    work_items: number;
+    behind_plan: string[];
+    against_plan: PlanRow[];
+    weather: string;
+    issues: number;
+  };
+  pending_approvals: number;
+  documents: number;
+  current_drawings: number;
+  boq_items: number;
+  /** Report date (YYYY-MM-DD) to status; a day with no report is absent. */
+  reports_last_7_days: Record<string, ReportStatus>;
+  last_reconciliation: {
+    id: string;
+    period_from: string;
+    period_to: string;
+    flagged: number;
+    created_at: string;
+  } | null;
+  material_flags: {
+    material: string;
+    status: "excess" | "shortfall";
+    variance_pct: number | null;
+    unit: string;
+  }[];
+  recent_updates: {
+    id: string;
+    channel: string;
+    kind: string;
+    text: string;
+    received_at: string;
+    sender: string | null;
+  }[];
+};
+
+export async function getOverview(projectId: string): Promise<Result<Overview>> {
+  try {
+    const data = await call<Overview>(`/projects/${projectId}/overview`);
+    return { ok: true, data, source: "api" };
   } catch (e) {
     return fail(e);
   }
