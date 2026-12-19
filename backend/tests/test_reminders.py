@@ -144,7 +144,7 @@ def test_only_what_is_missing_is_asked_for():
 
 def test_an_empty_sunday_is_left_alone():
     assert missing_text(MergedReport(), "P", date(2026, 12, 6)) is None
-    assert "no site update yet" in missing_text(MergedReport(), "P", SATURDAY)
+    assert "reported yet today" in missing_text(MergedReport(), "P", SATURDAY)
 
 
 # --------------------------------------------------------------- who, how often

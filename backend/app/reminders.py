@@ -2,7 +2,7 @@
 
 Two a day at most per project (docs/mvp-blueprint.md):
 
-* **5:30 pm, to the site engineers:** no update yet today, or the report so far
+* **5:30 pm, to the site engineers:** nothing to report from yet today, or the report so far
   has no labour count or no weather. Only for a project in use (an update in
   the last week), and not on Sunday for having no update at all.
 * **9 pm, to those who can act:** the report is waiting for approval (sent with
@@ -70,8 +70,8 @@ def missing_text(report: MergedReport, project_name: str, on_date: date) -> str 
         if on_date.weekday() == SUNDAY:
             return None
         return (
-            f"{project_name}: no site update yet today. Send work done, labour and "
-            "material as a message or a voice note, and I'll build the daily report."
+            f"{project_name}: no work, labour or material reported yet today. Send it "
+            "as a message or a voice note, and I'll build the daily report."
         )
     missing = []
     if not report.manpower:

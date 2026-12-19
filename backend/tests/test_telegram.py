@@ -13,12 +13,20 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
 from app import delivery
 from app.agents.report_approval import submit_for_approval
 from app.agents.site_report import SITE_TZ, build_report, handle_site_update, render_report
 from app.approvals import decide, list_approvals
-from app.auth import lookup_phone, lookup_telegram, register_user, set_phone
+from app.auth import (
+    authenticate,
+    create_token,
+    lookup_phone,
+    lookup_telegram,
+    register_user,
+    set_phone,
+)
 from app.channels.telegram_flow import (
     ASK_NUMBER,
     EDITED,
@@ -31,6 +39,7 @@ from app.channels.telegram_flow import (
 from app.db.provision import create_company, create_project
 from app.db.session import database_ready, tenant
 from app.integrations.telegram import TelegramClient, TelegramError, parse_message
+from app.main import app
 
 pytestmark = pytest.mark.skipif(
     not database_ready(), reason="no database reachable; see README to start one"
@@ -236,6 +245,39 @@ def test_a_photo_is_kept_on_the_site_record(site, tg):
         row = cur.fetchone()
     assert row["kind"] == "photo"
     assert row["file_url"].endswith(".jpg")
+
+
+def test_a_photo_is_listed_with_the_day_and_only_colleagues_can_open_it(site, tg):
+    photo = [{"file_id": "large"}]
+    handle_update({"message": _message(ENGINEER, photo=photo)}, tg.client)
+    client = TestClient(app)
+
+    def headers(principal):
+        return {"Authorization": f"Bearer {create_token(principal)}"}
+
+    mine = headers(authenticate("se@tg.in", PASSWORD))
+    day = client.get(f"/projects/{site.pid}/reports/{DAY}/updates", headers=mine).json()
+    sent = [u for u in day if u["kind"] == "photo"][-1]
+    assert sent["sender"] == "Vikram"
+
+    url = f"/projects/{site.pid}/updates/{sent['id']}/file"
+    got = client.get(url, headers=mine)
+    assert got.status_code == 200
+    assert got.headers["content-type"] == "image/jpeg"
+    assert got.content == b"OggS-audio"  # whatever the fake Telegram served
+    assert client.get(url).status_code == 401
+
+    rival = register_user(
+        create_company("Rival (photos)"), name="Rival", email="rival@tg.in", password=PASSWORD
+    )
+    assert client.get(url, headers=headers(rival)).status_code == 404
+
+    # A path that points outside the store is never followed.
+    with tenant(site.cid) as conn:
+        conn.execute(
+            "UPDATE site_updates SET file_url = '../../pyproject.toml' WHERE id = %s", (sent["id"],)
+        )
+    assert client.get(url, headers=mine).status_code == 404
 
 
 def test_an_edit_is_not_silently_ignored(site, tg):

@@ -463,8 +463,8 @@ def handle_message(msg: Inbound, company_id: UUID, user_id: UUID, services: Serv
         )
         _attach_file(company_id, msg.message_id, file_url)
         return reply(
-            "Saved to today's site record. I can't read photos yet, so send any "
-            "quantities as a message too.",
+            "Saved. You can see it in Daily reports, under 'From site'. I can't read "
+            "photos yet, so also send the work done, labour and material as a message.",
             intent="site_update",
             project_id=project_id,
             file_url=file_url,

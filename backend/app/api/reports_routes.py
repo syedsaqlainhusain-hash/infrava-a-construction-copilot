@@ -8,15 +8,18 @@ message from site.
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Response, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.agents.corrections import CorrectionError, correct_update, list_updates
 from app.agents.report_approval import submit_for_approval
 from app.agents.site_report import build_report, render_report, site_date
 from app.api.deps import CurrentUser, project_or_404
+from app.config import get_settings
 from app.db.session import tenant
 from app.permissions import MANAGERS, REPORTERS, approvers_for, require
 from app.tools.reports import Extraction, MergedReport
@@ -175,6 +178,41 @@ def day_updates(project_id: UUID, on_date: date, user: CurrentUser) -> list[Upda
         )
         for r in list_updates(user.company_id, project_id, on_date)
     ]
+
+
+# What a browser may show in the page. Anything else a person sent is a download.
+SHOWN_INLINE = {
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".ogg": "audio/ogg",
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+}
+
+
+@router.get("/projects/{project_id}/updates/{update_id}/file", response_class=FileResponse)
+def update_file(project_id: UUID, update_id: UUID, user: CurrentUser) -> FileResponse:
+    """The photo, voice note or file sent with a site update."""
+    project_or_404(user, project_id)
+    with tenant(user.company_id) as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT file_url FROM site_updates WHERE id = %s AND project_id = %s",
+            (update_id, project_id),
+        )
+        row = cur.fetchone()
+    store = Path(get_settings().storage_dir).resolve()
+    path = (store / row["file_url"]).resolve() if row and row["file_url"] else None
+    if path is None or not path.is_relative_to(store) or not path.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That file is not available.")
+    media_type = SHOWN_INLINE.get(path.suffix.lower())
+    return FileResponse(
+        path,
+        media_type=media_type or "application/octet-stream",
+        filename=path.name,
+        content_disposition_type="inline" if media_type else "attachment",
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600"},
+    )
 
 
 @router.patch("/projects/{project_id}/updates/{update_id}", response_model=CorrectionOut)
