@@ -146,6 +146,22 @@ class TelegramClient:
                 params["reply_markup"] = reply_markup
             self.call("sendMessage", **params)
 
+    def send_document(self, chat_id: str, filename: str, data: bytes, caption: str = "") -> None:
+        url = f"{self._base}/bot{self._token}/sendDocument"
+        try:
+            body = self._http.post(
+                url,
+                data={"chat_id": chat_id, "caption": caption},
+                files={"document": (filename, data, "application/pdf")},
+                timeout=60,
+            ).json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise TelegramError(f"sendDocument failed: {exc}") from None
+        if not body.get("ok"):
+            raise TelegramError(
+                f"sendDocument refused: {body.get('description')}", body.get("error_code")
+            )
+
     def typing(self, chat_id: str) -> None:
         """Show "typing...". Best effort."""
         try:

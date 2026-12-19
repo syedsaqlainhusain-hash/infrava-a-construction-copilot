@@ -69,6 +69,7 @@ def telegram_services(client: TelegramClient) -> Services:
         transcribe=transcribe,
         channel="telegram",
         buttons=True,
+        send_document=client.send_document,
     )
 
 
