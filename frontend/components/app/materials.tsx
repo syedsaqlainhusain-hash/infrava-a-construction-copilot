@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -9,22 +10,21 @@ import {
   RefreshCw,
   TrendingDown,
 } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { VarianceMeter } from "@/components/ui/meter";
-import { PageHeader } from "./page-header";
-import { DemoNotice, useApiStatus } from "./api-status";
-import { postReconcile, type ReconciliationRow, type WorkDone } from "@/lib/api";
 import {
-  ACTIVITY_LABELS,
-  DEMO_RECONCILIATION,
-  DEMO_STOCK,
-  DEMO_WORK,
-  MATERIAL_LABELS,
-} from "@/lib/demo";
+  getReconciliation,
+  listReconciliations,
+  runReconciliation,
+  type MaterialLine,
+  type ReconciliationRun,
+} from "@/lib/api";
 import { cn, formatNum, formatPct } from "@/lib/utils";
+import { PageHeader } from "./page-header";
+import { useSession } from "./session";
 
 /** Status is never colour alone: each state ships with an icon and a word. */
 const STATUS = {
@@ -52,204 +52,227 @@ const STATUS = {
     text: "text-dim",
     bg: "bg-paper/5 border-line-soft",
   },
+  no_actual: {
+    icon: CircleDashed,
+    word: "No issue or count recorded",
+    text: "text-dim",
+    bg: "bg-paper/5 border-line-soft",
+  },
 } as const;
 
+function day(iso: string) {
+  return new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+/** Today in site time, as the date inputs want it. */
+function siteToday() {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+}
+
 export function Materials() {
-  const { state } = useApiStatus();
-  const [work, setWork] = React.useState<WorkDone[]>(DEMO_WORK);
-  const [tolerance, setTolerance] = React.useState(3);
-  const [rows, setRows] = React.useState<ReconciliationRow[]>(DEMO_RECONCILIATION);
-  const [live, setLive] = React.useState(false);
+  const { project } = useSession();
+  const projectId = project?.id ?? null;
+  // Remembers which project it is for, so switching project reads as loading.
+  const [loaded, setLoaded] = React.useState<{
+    projectId: string;
+    run: ReconciliationRun | null;
+    error: string | null;
+  } | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [stale, setStale] = React.useState(false);
+  const [from, setFrom] = React.useState(() => `${siteToday().slice(0, 8)}01`);
+  const [to, setTo] = React.useState(siteToday);
 
-  const apply = React.useCallback((res: Awaited<ReturnType<typeof postReconcile>>) => {
-    if (res.ok) {
-      setRows(res.data);
-      setLive(true);
-      setStale(false);
-      setError(null);
-    } else {
-      setError(res.error);
-      setLive(false);
-    }
-  }, []);
-
-  const run = React.useCallback(async () => {
-    setBusy(true);
-    setError(null);
-    apply(await postReconcile({ work, stock: DEMO_STOCK, tolerance_pct: tolerance }));
-    setBusy(false);
-  }, [apply, work, tolerance]);
-
-  // Once the health check says the API is up, replace the fixtures with figures
-  // the backend computed. State is only set after the request resolves.
   React.useEffect(() => {
-    if (state !== "live") return;
+    if (!projectId) return;
     let cancelled = false;
-    void postReconcile({ work: DEMO_WORK, stock: DEMO_STOCK, tolerance_pct: 3 }).then((res) => {
-      if (!cancelled) apply(res);
+    listReconciliations(projectId).then(async (list) => {
+      const latest = list.ok && list.data[0] ? list.data[0].id : null;
+      const res = latest ? await getReconciliation(projectId, latest) : null;
+      if (cancelled) return;
+      setLoaded({
+        projectId,
+        run: res?.ok ? res.data : null,
+        error: !list.ok ? list.error : res && !res.ok ? res.error : null,
+      });
     });
     return () => {
       cancelled = true;
     };
-  }, [state, apply]);
+  }, [projectId]);
 
-  const flags = rows.filter((r) => r.status === "excess" || r.status === "shortfall").length;
+  const current = loaded && loaded.projectId === projectId ? loaded : null;
+  const result = current?.run?.result ?? null;
+  const problem = error ?? current?.error ?? null;
+
+  const check = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!projectId) return;
+    setBusy(true);
+    setError(null);
+    const res = await runReconciliation(projectId, from, to);
+    setBusy(false);
+    if (res.ok) setLoaded({ projectId, run: res.data, error: null });
+    else setError(res.error);
+  };
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Material reconciliation"
-        lede="What the work done should have consumed, against what the store actually issued. Every figure on this page is computed by the backend — the model is not involved in the arithmetic."
-        actions={
-          <Button size="sm" onClick={run} disabled={busy}>
-            {busy ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-            Recompute
-          </Button>
-        }
+        lede="What the work done should have used, against what the store issued. It is worked out from your daily reports, stock entries and norms, and the model takes no part in the arithmetic."
       />
 
-      <DemoNotice />
-
-      {error ? (
-        <div className="flex items-start gap-3 rounded-xl border border-rose/25 bg-rose/[0.07] px-4 py-3 text-[0.8125rem] text-dim">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-rose-400" />
-          <p>
-            <span className="text-paper">Could not recompute.</span> {error}. The figures below are
-            the last ones the backend returned, or demo fixtures.
-          </p>
+      <form onSubmit={check} className="flex flex-wrap items-end gap-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="rec-from">From</Label>
+          <Input
+            id="rec-from"
+            type="date"
+            value={from}
+            max={to}
+            onChange={(e) => setFrom(e.target.value)}
+            required
+          />
         </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="rec-to">To</Label>
+          <Input
+            id="rec-to"
+            type="date"
+            value={to}
+            min={from}
+            max={siteToday()}
+            onChange={(e) => setTo(e.target.value)}
+            required
+          />
+        </div>
+        <Button type="submit" disabled={busy || !projectId}>
+          {busy ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+          Check this period
+        </Button>
+      </form>
+
+      {problem ? (
+        <p role="alert" className="text-[0.875rem] text-rose-400">
+          {problem}
+        </p>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[0.8fr_1.2fr]">
+      {projectId && !current ? <div className="h-40 animate-pulse rounded-2xl bg-surface-2" /> : null}
+
+      {current && !result && !problem ? (
         <Card>
-          <CardHeader>
-            <CardTitle>Work done</CardTitle>
-            <CardDescription>
-              Taken from approved daily reports for 1–10 December. Edit a quantity and recompute to
-              see the effect.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {work.map((w, i) => (
-              <div key={w.activity} className="space-y-1.5">
-                <Label htmlFor={w.activity}>{ACTIVITY_LABELS[w.activity] ?? w.activity}</Label>
-                <Input
-                  id={w.activity}
-                  type="number"
-                  step="0.01"
-                  min={0}
-                  value={w.quantity}
-                  onChange={(e) => {
-                    const q = Number(e.target.value);
-                    setWork((prev) =>
-                      prev.map((p, j) => (j === i ? { ...p, quantity: Number.isFinite(q) ? q : 0 } : p)),
-                    );
-                    setStale(true);
-                  }}
-                  className="tabular"
-                />
-              </div>
-            ))}
-
-            <div className="space-y-1.5 border-t border-line-soft pt-4">
-              <Label htmlFor="tolerance">Tolerance (± %)</Label>
-              <Input
-                id="tolerance"
-                type="number"
-                step="0.5"
-                min={0}
-                max={25}
-                value={tolerance}
-                onChange={(e) => {
-                  setTolerance(Number(e.target.value) || 0);
-                  setStale(true);
-                }}
-                className="tabular"
-              />
-              <p className="pt-1 text-[0.75rem] leading-relaxed text-faint">
-                Consumption norms come from this project&apos;s mix designs. The demo uses the
-                placeholder norms in <code className="tabular text-dim">EXAMPLE_NORMS</code>.
-              </p>
-            </div>
-
-            {stale ? (
-              <div className="rounded-xl border border-brass/25 bg-brass/[0.07] px-3.5 py-2.5 text-[0.75rem] leading-relaxed text-dim">
-                Inputs changed. The table below still shows the previous result — press{" "}
-                <span className="text-paper">Recompute</span> to get figures for these quantities.
-                The web app deliberately does no arithmetic of its own.
-              </div>
-            ) : null}
+          <CardContent className="p-5 text-[0.875rem] leading-relaxed text-dim">
+            No check has been run for this project. It needs three things: work done in the daily
+            reports, material issued or counted, and{" "}
+            <Link
+              href="/app/setup"
+              className="focus-ring rounded text-brass-300 hover:text-paper"
+            >
+              material norms
+            </Link>
+            .
           </CardContent>
         </Card>
+      ) : null}
 
+      {result ? (
         <Card>
           <CardHeader>
             <div className="flex items-start justify-between gap-4">
-              <CardTitle>Reconciliation · 1–10 December</CardTitle>
-              <div className="flex shrink-0 flex-col items-end gap-1.5">
-                <Badge tone={flags ? "brass" : "teal"}>
-                  {flags} {flags === 1 ? "flag" : "flags"}
-                </Badge>
-                <span className="text-[0.625rem] tracking-wide text-faint uppercase">
-                  {live ? "computed by backend" : "demo fixture"}
-                </span>
-              </div>
+              <CardTitle>
+                {day(result.period_from)} to {day(result.period_to)}
+              </CardTitle>
+              <Badge tone={result.flagged ? "brass" : "teal"}>
+                {result.flagged} {result.flagged === 1 ? "flag" : "flags"}
+              </Badge>
             </div>
-            <CardDescription className="mt-1 max-w-md">
-              Theoretical = work done × norm. Actual = opening + received − closing, or issued.
+            <CardDescription>
+              Should have used = work done × norm. Flagged beyond ±{formatNum(result.tolerance_pct)}
+              %.
             </CardDescription>
           </CardHeader>
-
           <CardContent className="space-y-5">
-            {rows.map((r) => {
-              const meta = MATERIAL_LABELS[r.material] ?? { label: r.material, unit: "" };
-              const s = STATUS[r.status];
-              return (
-                <div key={r.material} className="space-y-2.5">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="text-[0.875rem] font-medium text-paper">
-                      {meta.label}{" "}
-                      {meta.unit ? <span className="text-faint">({meta.unit})</span> : null}
-                    </span>
-                    <span className={cn("tabular text-[0.875rem]", s.text)}>
-                      {formatPct(r.variance_pct, 2)}
-                    </span>
-                  </div>
-
-                  <VarianceMeter pct={r.variance_pct} tolerance={tolerance} />
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[0.75rem]">
-                    <span className="tabular text-faint">
-                      theoretical {formatNum(r.theoretical)} · actual {formatNum(r.actual)} ·
-                      variance {r.variance > 0 ? "+" : ""}
-                      {formatNum(r.variance)}
-                    </span>
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5",
-                        s.bg,
-                        s.text,
-                      )}
-                    >
-                      <s.icon className="size-3" />
-                      {s.word}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-
-            <div className="border-t border-line-soft pt-4 text-[0.75rem] leading-relaxed text-faint">
-              A positive variance means more was consumed than the work done justifies — check
-              wastage, theft or an unrecorded pour. A negative variance usually means the work
-              measurement is behind the material issue.
-            </div>
+            {result.lines.length ? (
+              result.lines.map((line) => (
+                <Line
+                  key={`${line.material}-${line.unit}`}
+                  line={line}
+                  tolerance={result.tolerance_pct}
+                />
+              ))
+            ) : (
+              <p className="text-[0.875rem] text-dim">
+                No work or material was recorded in this period.
+              </p>
+            )}
+            <Gaps
+              title="Work that could not be matched to a norm"
+              items={result.unmatched_work.map(
+                (w) => `${w.activity}, ${formatNum(w.quantity)} ${w.unit}: ${w.reason}`,
+              )}
+            />
+            <Gaps title="Notes" items={result.notes} />
           </CardContent>
         </Card>
+      ) : null}
+    </div>
+  );
+}
+
+function Line({ line, tolerance }: { line: MaterialLine; tolerance: number }) {
+  const s = STATUS[line.status];
+  const amount = (n: number | null) => (n === null ? "not known" : `${formatNum(n)} ${line.unit}`);
+  return (
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="text-[0.875rem] font-medium text-paper">{line.material}</span>
+        {line.variance_pct !== null ? (
+          <span className={cn("tabular text-[0.875rem]", s.text)}>
+            {formatPct(line.variance_pct, 2)}
+          </span>
+        ) : null}
       </div>
+      {line.variance_pct !== null ? (
+        <VarianceMeter pct={line.variance_pct} tolerance={tolerance} />
+      ) : null}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[0.75rem]">
+        <span className="tabular text-faint">
+          should have used {amount(line.theoretical)} · used {amount(line.actual)}
+          {line.variance !== null
+            ? ` · difference ${line.variance > 0 ? "+" : ""}${amount(line.variance)}`
+            : ""}
+        </span>
+        <span
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5",
+            s.bg,
+            s.text,
+          )}
+        >
+          <s.icon className="size-3" />
+          {s.word}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function Gaps({ title, items }: { title: string; items: string[] }) {
+  if (!items.length) return null;
+  return (
+    <div className="border-t border-line-soft pt-4">
+      <h4 className="text-[0.8125rem] font-medium text-paper">{title}</h4>
+      <ul className="mt-2 space-y-1.5 text-[0.8125rem] leading-relaxed text-dim">
+        {items.map((item, i) => (
+          <li key={i}>{item}</li>
+        ))}
+      </ul>
     </div>
   );
 }

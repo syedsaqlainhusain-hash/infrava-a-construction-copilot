@@ -1,10 +1,9 @@
 /**
  * Thin client for the Infrava FastAPI backend.
  *
- * Every call degrades to demo mode rather than throwing, so the web app is
- * usable (and reviewable) before the backend is running. `source` on each
- * result says whether the numbers came from the API or from demo fixtures —
- * the UI must always show which.
+ * A call that fails returns the reason, and the page shows it. Nothing here or
+ * in the pages stands in for a missing answer: an invented figure that looks
+ * like a real one is worse than an error.
  */
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
@@ -16,6 +15,10 @@ export type Result<T> =
   | { ok: false; error: string; source: Source; unauthorized?: boolean; refused?: boolean };
 
 const TIMEOUT_MS = 20_000;
+// An answer can wait its turn at the model provider, and a drawing set can take
+// minutes to upload from a site's connection.
+const SLOW_TIMEOUT_MS = 60_000;
+const UPLOAD_TIMEOUT_MS = 5 * 60_000;
 
 // ---------- the session token ----------
 //
@@ -64,7 +67,7 @@ export class Unauthorized extends Error {}
 /** Thrown for 403 on /auth/me: signed in, but not let in (e.g. not invited). */
 export class Refused extends Error {}
 
-type CallOptions = RequestInit & { auth?: boolean; raw?: boolean };
+type CallOptions = RequestInit & { auth?: boolean; raw?: boolean; timeout?: number };
 
 /** Make a request and hand the successful response to `read`, within one timeout. */
 async function request<T>(
@@ -74,7 +77,7 @@ async function request<T>(
 ): Promise<T> {
   if (!API_URL) throw new Error("NEXT_PUBLIC_API_URL is not set");
 
-  const { auth = true, raw = false, ...rest } = init;
+  const { auth = true, raw = false, timeout, ...rest } = init;
   const headers = new Headers(rest.headers);
   if (!raw) headers.set("Content-Type", "application/json");
   if (auth) {
@@ -83,7 +86,8 @@ async function request<T>(
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const limit = timeout ?? (raw ? UPLOAD_TIMEOUT_MS : TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), limit);
   try {
     const res = await fetch(`${API_URL}${path}`, { ...rest, signal: controller.signal, headers });
     if (!res.ok) {
@@ -143,8 +147,15 @@ export type Citation = {
   revision: string | null;
   page: number | null;
   clause: string | null;
+  doc_type?: string | null;
   text: string;
 };
+
+/** "item 3.2" of a BOQ, "cl. 5.2" of anything else. */
+export function citedPlace(c: Citation): string | null {
+  if (!c.clause) return null;
+  return c.doc_type === "boq" ? `item ${c.clause}` : `cl. ${c.clause}`;
+}
 
 export type ChatOut = {
   thread_id: string;
@@ -155,7 +166,11 @@ export type ChatOut = {
 
 export async function postChat(body: ChatIn): Promise<Result<ChatOut>> {
   try {
-    const data = await call<ChatOut>("/chat", { method: "POST", body: JSON.stringify(body) });
+    const data = await call<ChatOut>("/chat", {
+      method: "POST",
+      timeout: SLOW_TIMEOUT_MS,
+      body: JSON.stringify(body),
+    });
     return { ok: true, data, source: "api" };
   } catch (e) {
     return fail(e);
@@ -164,42 +179,39 @@ export async function postChat(body: ChatIn): Promise<Result<ChatOut>> {
 
 // ---------- material reconciliation ----------
 
-export type WorkDone = { activity: string; quantity: number };
-
-export type MaterialStock = {
+export type MaterialLine = {
   material: string;
-  opening?: number | null;
-  received?: number;
-  closing?: number | null;
-  issued?: number | null;
-};
-
-export type ReconciliationRow = {
-  material: string;
-  theoretical: number;
-  actual: number;
-  variance: number;
+  unit: string;
+  theoretical: number | null;
+  actual: number | null;
+  variance: number | null;
   variance_pct: number | null;
-  status: "ok" | "excess" | "shortfall" | "no_norm";
+  status: "ok" | "excess" | "shortfall" | "no_norm" | "no_actual";
 };
 
-export type ReconcileIn = {
-  work: WorkDone[];
-  stock: MaterialStock[];
-  tolerance_pct?: number;
+export type ReconciliationRun = {
+  id: string;
+  created_at: string | null;
+  result: {
+    period_from: string;
+    period_to: string;
+    tolerance_pct: number;
+    lines: MaterialLine[];
+    unmatched_work: { activity: string; quantity: number; unit: string; reason: string }[];
+    notes: string[];
+    flagged: number;
+  };
 };
 
-export async function postReconcile(body: ReconcileIn): Promise<Result<ReconciliationRow[]>> {
-  try {
-    const data = await call<ReconciliationRow[]>("/materials/reconcile", {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
-    return { ok: true, data, source: "api" };
-  } catch (e) {
-    return fail(e);
-  }
-}
+export const listReconciliations = (projectId: string) =>
+  read<{ id: string }[]>(`/projects/${projectId}/materials/reconciliations`);
+export const getReconciliation = (projectId: string, runId: string) =>
+  read<ReconciliationRun>(`/projects/${projectId}/materials/reconciliations/${runId}`);
+export const runReconciliation = (projectId: string, from: string, to: string) =>
+  send<ReconciliationRun>(`/projects/${projectId}/materials/reconcile`, "POST", {
+    date_from: from,
+    date_to: to,
+  });
 
 function message(e: unknown): string {
   if (e instanceof DOMException && e.name === "AbortError") return "The API did not respond in time";
@@ -218,6 +230,9 @@ export type Me = {
   is_admin?: boolean;
   /** A visitor's own sample company: nothing in it is sent anywhere. */
   is_demo?: boolean;
+  company?: string;
+  /** Runs Infrava itself: decides on pilot requests. The API checks it again. */
+  is_platform_owner?: boolean;
 };
 
 export async function login(email: string, password: string): Promise<Result<LoginOut>> {
@@ -316,6 +331,7 @@ export async function ask(projectId: string, question: string): Promise<Result<A
   try {
     const data = await call<AskOut>(`/projects/${projectId}/ask`, {
       method: "POST",
+      timeout: SLOW_TIMEOUT_MS,
       body: JSON.stringify({ question }),
     });
     return { ok: true, data, source: "api" };
@@ -452,22 +468,51 @@ export async function getReport(projectId: string, day?: string): Promise<Result
   }
 }
 
-/**
- * Download a day's report as a PDF. Fetched rather than linked to, because the
- * request needs the session token and a plain link cannot carry one.
- */
-export async function downloadReportPdf(projectId: string, day: string): Promise<Result<null>> {
+/** One message, voice note or photo behind a day's report. */
+export type SiteUpdate = {
+  id: string;
+  received_at: string;
+  channel: string;
+  kind: "text" | "voice" | "photo" | "file";
+  sender: string | null;
+  text: string;
+  excluded: boolean;
+  corrections: number;
+  file_url: string | null;
+};
+
+export async function listSiteUpdates(
+  projectId: string,
+  day: string,
+): Promise<Result<SiteUpdate[]>> {
   try {
-    const { blob, name } = await request(
-      `/projects/${projectId}/reports/${day}/pdf`,
-      {},
-      async (res) => ({
-        blob: await res.blob(),
-        name:
-          /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ??
-          `DPR-${day}.pdf`,
-      }),
+    const data = await call<SiteUpdate[]>(`/projects/${projectId}/reports/${day}/updates`);
+    return { ok: true, data, source: "api" };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** The file sent with an update, as a blob: an <img src> cannot carry the session token. */
+export async function getUpdateFile(projectId: string, updateId: string): Promise<Result<Blob>> {
+  try {
+    const data = await request(`/projects/${projectId}/updates/${updateId}/file`, {}, (res) =>
+      res.blob(),
     );
+    return { ok: true, data, source: "api" };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Save a file from the API. Fetched, not linked to: a link cannot carry the token. */
+async function download(path: string, fallback: string): Promise<Result<null>> {
+  try {
+    const { blob, name } = await request(path, {}, async (res) => ({
+      blob: await res.blob(),
+      name:
+        /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? fallback,
+    }));
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -478,6 +523,11 @@ export async function downloadReportPdf(projectId: string, day: string): Promise
   } catch (e) {
     return fail(e);
   }
+}
+
+/** Download a day's report as a PDF. */
+export function downloadReportPdf(projectId: string, day: string): Promise<Result<null>> {
+  return download(`/projects/${projectId}/reports/${day}/pdf`, `DPR-${day}.pdf`);
 }
 
 // ---------- overview ----------
@@ -548,6 +598,145 @@ export async function submitReport(
   try {
     const data = await call<SubmitReportOut>(`/projects/${projectId}/reports/${day}/submit`, {
       method: "POST",
+    });
+    return { ok: true, data, source: "api" };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ---------- pilot requests ----------
+
+export type PilotRequest = {
+  id: string;
+  company_name: string;
+  contact_name: string;
+  contact_role: string;
+  email: string;
+  phone: string;
+  project_name: string;
+  location: string;
+  status: "new" | "approved" | "declined";
+  created_at: string;
+  decided_at: string | null;
+};
+
+async function send<T>(
+  path: string,
+  method: string,
+  body?: unknown,
+  auth = true,
+): Promise<Result<T>> {
+  try {
+    const data = await call<T>(path, {
+      method,
+      auth,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { ok: true, data, source: "api" };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+async function read<T>(path: string): Promise<Result<T>> {
+  try {
+    return { ok: true, data: await call<T>(path), source: "api" };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** The public form. No sign-in. */
+export const requestPilot = (body: Record<string, string>) =>
+  send<{ message: string }>("/pilots", "POST", body, false);
+
+export const listPilots = () => read<PilotRequest[]>("/pilots");
+export const downloadPilots = () => download("/pilots/export.xlsx", "pilot-requests.xlsx");
+export const declinePilot = (id: string) => send<PilotRequest>(`/pilots/${id}/decline`, "POST");
+export const approvePilot = (
+  id: string,
+  body: { company_name: string; project_name: string; location: string },
+) => send<PilotRequest>(`/pilots/${id}/approve`, "POST", body);
+
+// ---------- project setup ----------
+
+export type Person = {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  is_admin: boolean;
+};
+
+export type Member = {
+  user_id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  role: string;
+};
+
+export type ProjectSettings = Project & { report_recipients: string[]; reminders: boolean };
+
+export const createProject = (body: { name: string; location?: string }) =>
+  send<Project>("/projects", "POST", body);
+export const getProjectSettings = (id: string) => read<ProjectSettings>(`/projects/${id}/settings`);
+export const updateProject = (
+  id: string,
+  body: Partial<Omit<ProjectSettings, "id">>,
+) => send<ProjectSettings>(`/projects/${id}`, "PATCH", body);
+
+export const listPeople = () => read<Person[]>("/users");
+export const addPerson = (body: { name: string; email: string; phone?: string }) =>
+  send<Person>("/users", "POST", body);
+export const setPersonPhone = (id: string, phone: string) =>
+  send<Person>(`/users/${id}`, "PATCH", { phone: phone || null });
+export const listMembers = (projectId: string) => read<Member[]>(`/projects/${projectId}/members`);
+export const setMember = (projectId: string, userId: string, role: string) =>
+  send<Member>(`/projects/${projectId}/members/${userId}`, "PUT", { role });
+
+export async function removeMember(projectId: string, userId: string): Promise<Result<null>> {
+  try {
+    const path = `/projects/${projectId}/members/${userId}`;
+    await request(path, { method: "DELETE" }, (res) => res.text()); // 204: no JSON
+    return { ok: true, data: null, source: "api" };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** How much of the reference data is in, for the setup checklist. */
+export async function getSetupCounts(
+  projectId: string,
+): Promise<{ documents: number; boq: number; plan: number; norms: number } | null> {
+  const [documents, boq, plan, norms] = await Promise.all([
+    listDocuments(projectId),
+    read<{ items: number }>(`/projects/${projectId}/boq/summary`),
+    read<unknown[]>(`/projects/${projectId}/plan`),
+    read<unknown[]>(`/projects/${projectId}/norms`),
+  ]);
+  if (!documents.ok || !boq.ok || !plan.ok || !norms.ok) return null;
+  return {
+    documents: documents.data.length,
+    boq: boq.data.items,
+    plan: plan.data.length,
+    norms: norms.data.length,
+  };
+}
+
+export async function importSheet(
+  projectId: string,
+  kind: "plan" | "norms",
+  file: File,
+): Promise<Result<{ saved: number }>> {
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    const data = await call<{ saved: number }>(`/projects/${projectId}/${kind}/import`, {
+      method: "POST",
+      raw: true,
+      body: form,
     });
     return { ok: true, data, source: "api" };
   } catch (e) {

@@ -17,7 +17,7 @@ import { PageHeader } from "./page-header";
 import { useApiStatus } from "./api-status";
 import { useSession } from "./session";
 import { useRefreshPending } from "./pending-count";
-import { postChat, type Citation } from "@/lib/api";
+import { citedPlace, postChat, type Citation } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 type Msg = {
@@ -25,9 +25,8 @@ type Msg = {
   role: "user" | "agent";
   text: string;
   intent?: string;
-  /** false when the reply is a canned demo answer rather than the backend's */
-  live?: boolean;
-  error?: string;
+  /** No answer came back; `text` says why. */
+  failed?: boolean;
   citations?: Citation[];
 };
 
@@ -37,51 +36,14 @@ const ROLES = [
   { id: "project_manager", label: "Project manager" },
 ];
 
+// Put in the box, not sent: one of them is a site update, and sending it would
+// record work nobody did.
 const PROMPTS = [
-  "What is the reinforcement for beam B-412?",
-  "L7 slab cast ho gaya, 142 cube daala, 28 bag cement issue kiya",
-  "Cement issued is over the BOQ — show me the variance for this month",
-  "Draft today's progress report for Tower B",
+  "What is the clear cover for columns?",
+  "What is the BOQ rate for brickwork?",
+  "L7 slab cast ho gaya, 18 cum, 150 bag cement issue kiya",
+  "How much cement was wasted this month?",
 ];
-
-/** Canned replies, used only when the backend is unreachable. */
-const DEMO_REPLIES: { match: RegExp; intent: string; reply: string }[] = [
-  {
-    match: /beam|drawing|spec|clause|reinforce|rebar|b-?412/i,
-    intent: "document_question",
-    reply:
-      "Beam B-412 is 300 × 600 mm: 4 nos 20ø at the bottom, 2 nos 16ø at the top, 8ø two-legged stirrups at 150 c/c closing to 100 c/c over 900 mm at each support.\n\nCited: Structural GA — Tower B, Rev C, page 14 (beam schedule); Structural specification, Rev C, page 86, clause 5.2.",
-  },
-  {
-    match: /cast|cube|daal|issue|bag|progress|slab|plaster/i,
-    intent: "site_update",
-    reply:
-      "Logged against 10 December, Tower B:\n• RCC M25 — L7 slab: 142 m³\n• Cement issued: 28 bags\n\nThis goes into tonight's daily report draft and into the running material reconciliation. Nothing is sent until you approve the report.",
-  },
-  {
-    match: /variance|reconcil|wastage|boq|material/i,
-    intent: "material_question",
-    reply:
-      "For 1–10 December, Tower B: cement actual 1,255 bags against 1,198.2 theoretical — a variance of +56.8 bags, or +4.74%, beyond this project's ±3% tolerance. Sand, aggregate and bricks are inside tolerance.\n\nOpen Materials to see the full reconciliation and the work done it is based on.",
-  },
-  {
-    match: /report|dpr|draft/i,
-    intent: "daily_report",
-    reply:
-      "Draft DPR for 10 December is ready: 142 m³ RCC against 150 planned, 310 m² plaster against 280, brickwork short by 6 m³ on a carpenter shortage. Two issues noted.\n\nIt is in the approval queue — it will not be emailed until an engineer signs it off.",
-  },
-];
-
-function demoReply(text: string) {
-  const hit = DEMO_REPLIES.find((r) => r.match.test(text));
-  return (
-    hit ?? {
-      intent: "unclear",
-      reply:
-        "I am not sure which workflow this belongs to, so I have not guessed. Ask about a drawing, spec or BOQ; send a site update; or ask for a reconciliation or a daily report.",
-    }
-  );
-}
 
 export function Copilot() {
   const { state } = useApiStatus();
@@ -126,19 +88,11 @@ export function Copilot() {
           ? {
               id: crypto.randomUUID(),
               role: "agent",
-              text: res.data.reply || "(the graph returned an empty reply)",
+              text: res.data.reply || "There was no reply. Please try again.",
               intent: res.data.intent,
               citations: res.data.citations,
-              live: true,
             }
-          : {
-              id: crypto.randomUUID(),
-              role: "agent",
-              ...demoReply(trimmed),
-              text: demoReply(trimmed).reply,
-              live: false,
-              error: res.error,
-            },
+          : { id: crypto.randomUUID(), role: "agent", text: res.error, failed: true },
       ]);
       setPending(false);
       // A reply may have raised an approval (a drafted report does), so the
@@ -152,7 +106,7 @@ export function Copilot() {
     <div className="flex min-h-[calc(100vh-8.5rem)] flex-col">
       <PageHeader
         title="Copilot"
-        lede="One doorway for the whole company. The Coordinator classifies what you send and hands it to the right agent — the same way it handles WhatsApp."
+        lede="One doorway for the whole company. The Coordinator classifies what you send and hands it to the right agent — the same way it handles Telegram."
         actions={
           messages.length ? (
             <Button variant="ghost" size="sm" onClick={() => setMessages([])}>
@@ -202,7 +156,7 @@ export function Copilot() {
                 {PROMPTS.map((p) => (
                   <button
                     key={p}
-                    onClick={() => send(p)}
+                    onClick={() => setInput(p)}
                     className="focus-ring rounded-xl border border-line-soft bg-ink-900/50 p-3 text-left text-[0.8125rem] leading-snug text-dim transition-colors hover:border-brass/25 hover:bg-surface-2 hover:text-paper"
                   >
                     {p}
@@ -250,9 +204,9 @@ export function Copilot() {
                 }
               }}
               placeholder={
-                state === "live"
-                  ? "Ask a question, or send a site update…"
-                  : "Backend offline — replies will be demo answers"
+                state === "offline"
+                  ? "Infrava cannot be reached right now"
+                  : "Ask a question, or send a site update…"
               }
               rows={2}
               aria-label="Message the copilot"
@@ -318,13 +272,10 @@ function Bubble({ msg }: { msg: Msg }) {
               {msg.intent.replace(/_/g, " ")}
             </Badge>
           ) : null}
-          {msg.live === false ? (
-            <span
-              title={msg.error}
-              className="inline-flex items-center gap-1 text-[0.6875rem] text-brass-300"
-            >
+          {msg.failed ? (
+            <span className="inline-flex items-center gap-1 text-[0.6875rem] text-rose-400">
               <TriangleAlert className="size-3" />
-              demo answer
+              No answer
             </span>
           ) : null}
         </div>
@@ -344,7 +295,7 @@ function Bubble({ msg }: { msg: Msg }) {
                   {[
                     c.revision,
                     c.page !== null ? `page ${c.page}` : null,
-                    c.clause ? `cl. ${c.clause}` : null,
+                    citedPlace(c),
                   ]
                     .filter(Boolean)
                     .join(" \u00b7 ")}
