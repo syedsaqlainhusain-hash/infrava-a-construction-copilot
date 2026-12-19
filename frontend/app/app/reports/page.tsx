@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Reports } from "@/components/app/reports";
 
@@ -10,5 +11,10 @@ export const instant = false;
 export const metadata: Metadata = { title: "Daily reports" };
 
 export default function ReportsPage() {
-  return <Reports />;
+  // Reports reads ?day= from the address, which is only known in the browser.
+  return (
+    <Suspense>
+      <Reports />
+    </Suspense>
+  );
 }

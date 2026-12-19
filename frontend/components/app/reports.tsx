@@ -1,11 +1,13 @@
 "use client";
 
 import * as React from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   CheckCircle2,
   ClipboardList,
   CloudSun,
+  Download,
   HardHat,
   Package,
   Send,
@@ -20,6 +22,7 @@ import { PageHeader } from "./page-header";
 import { useSession } from "./session";
 import { useRefreshPending } from "./pending-count";
 import {
+  downloadReportPdf,
   getReport,
   submitReport,
   type DailyReport,
@@ -54,10 +57,15 @@ function qty(n: number): string {
 
 export function Reports() {
   const { project, status: sessionStatus } = useSession();
+  const router = useRouter();
+  // Absent means today, which the backend decides in site time.
+  const asked = useSearchParams().get("day") ?? "";
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : undefined;
   const refreshPending = useRefreshPending();
 
   const [loaded, setLoaded] = React.useState<{
     projectId: string;
+    day: string | undefined;
     report: DailyReport | null;
     error: string | null;
   } | null>(null);
@@ -72,10 +80,11 @@ export function Reports() {
   React.useEffect(() => {
     if (!projectId || sessionStatus !== "signed-in") return;
     let cancelled = false;
-    getReport(projectId).then((res) => {
+    getReport(projectId, day).then((res) => {
       if (cancelled) return;
       setLoaded({
         projectId,
+        day,
         report: res.ok ? res.data : null,
         error: res.ok ? null : res.error,
       });
@@ -83,9 +92,10 @@ export function Reports() {
     return () => {
       cancelled = true;
     };
-  }, [projectId, sessionStatus, reload]);
+  }, [projectId, day, sessionStatus, reload]);
 
-  const current = loaded && loaded.projectId === projectId ? loaded : null;
+  const current =
+    loaded && loaded.projectId === projectId && loaded.day === day ? loaded : null;
   const report = current?.report ?? null;
   const error = current?.error ?? null;
   const d = report?.data ?? null;
@@ -105,6 +115,15 @@ export function Reports() {
     }
   };
 
+  const download = async () => {
+    if (!projectId || !report || busy) return;
+    setBusy(true);
+    setNote(null);
+    const res = await downloadReportPdf(projectId, report.report_date);
+    setBusy(false);
+    if (!res.ok) setNote({ ok: false, text: `Could not make the PDF: ${res.error}` });
+  };
+
   const empty = d !== null && d.update_count === 0;
   const canSubmit =
     report !== null &&
@@ -116,18 +135,34 @@ export function Reports() {
     <div className="space-y-6">
       <PageHeader
         title="Daily reports"
-        lede="Built from what site actually sent today. Every total is computed in the backend and traces back to the message it came from — the agent never adds up a number itself."
+        lede="Built from what site actually sent that day. Every total is computed in the backend and traces back to the message it came from — the agent never adds up a number itself."
         actions={
-          canSubmit ? (
-            <Button size="sm" onClick={submit} disabled={busy}>
-              <Send />
-              {busy
-                ? "Submitting…"
-                : report?.status === "awaiting_approval"
-                  ? "Re-submit"
-                  : "Submit for approval"}
-            </Button>
-          ) : null
+          <>
+            <input
+              type="date"
+              aria-label="Report date"
+              value={report?.report_date ?? day ?? ""}
+              onChange={(e) => {
+                setNote(null);
+                router.replace(
+                  e.target.value ? `/app/reports?day=${e.target.value}` : "/app/reports",
+                );
+              }}
+              className="focus-ring tabular h-8 rounded-lg border border-line-soft bg-ink-900/70 px-2.5 text-[0.8125rem] text-paper [color-scheme:dark]"
+            />
+            {report && report.status !== "none" ? (
+              <Button size="sm" variant="secondary" onClick={download} disabled={busy}>
+                <Download />
+                PDF
+              </Button>
+            ) : null}
+            {canSubmit ? (
+              <Button size="sm" onClick={submit} disabled={busy}>
+                <Send />
+                {report?.status === "awaiting_approval" ? "Re-submit" : "Submit for approval"}
+              </Button>
+            ) : null}
+          </>
         }
       />
 
@@ -162,7 +197,7 @@ export function Reports() {
       {!current && !error ? (
         <Card className="p-10 text-center">
           <p className="text-[0.875rem] text-faint">
-            Building today&apos;s report…
+            Building the report…
           </p>
         </Card>
       ) : null}
@@ -203,7 +238,7 @@ export function Reports() {
             {empty ? (
               <CardContent>
                 <p className="text-[0.875rem] leading-relaxed text-dim">
-                  Nothing has come in from site today. Send an update from the
+                  Nothing came in from site for this day. Send an update from the
                   Copilot — in English, Hindi or Hinglish — and the report
                   builds itself from it.
                 </p>
