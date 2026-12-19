@@ -16,6 +16,8 @@ Statuses stay honest:
 from __future__ import annotations
 
 import logging
+import re
+from dataclasses import dataclass
 from datetime import date
 from uuid import UUID
 
@@ -46,6 +48,83 @@ def _record(
         )
 
 
+@dataclass(frozen=True)
+class ApprovedText:
+    """What a person approved, word for word, and who and when."""
+
+    text: str
+    note: str
+
+
+def approved_text(
+    company_id: UUID | str, project_id: UUID | str, on_date: date
+) -> ApprovedText | None:
+    """The text the approver read, not a fresh rebuild: an update that arrived
+    after the report was submitted has been approved by nobody."""
+    from app.agents.report_approval import thread_for
+    from app.agents.site_report import SITE_TZ
+
+    base = thread_for(project_id, on_date)
+    with tenant(company_id) as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT a.detail, a.decided_at, u.name FROM approvals a"
+            " LEFT JOIN users u ON u.id = a.decided_by"
+            " WHERE (a.thread_id = %s OR starts_with(a.thread_id, %s)) AND a.status = 'approved'"
+            " ORDER BY a.decided_at DESC LIMIT 1",
+            (base, base + ":"),
+        )
+        row = cur.fetchone()
+    if row is None or not row["detail"]:
+        return None
+    when = row["decided_at"].astimezone(SITE_TZ).strftime("%d %b %Y, %I:%M %p")
+    by = f" by {row['name']}" if row["name"] else ""
+    return ApprovedText(row["detail"], f"Approved{by} on {when}")
+
+
+def report_pdf(company_id: UUID | str, project_id: UUID | str, on_date: date) -> tuple[str, bytes]:
+    """(file name, PDF) for a day: the approved text, or the current draft marked DRAFT.
+
+    Raises LookupError if there is no report for that day.
+    """
+    from app.agents.site_report import build_report, render_report
+    from app.tools.report_pdf import render_pdf
+
+    with tenant(company_id) as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT r.status, p.name AS project, c.name AS company FROM daily_reports r"
+            " JOIN projects p ON p.id = r.project_id JOIN companies c ON c.id = r.company_id"
+            " WHERE r.project_id = %s AND r.report_date = %s",
+            (project_id, on_date),
+        )
+        row = cur.fetchone()
+    if row is None:
+        raise LookupError("There is no report for that date.")
+
+    approved = (
+        approved_text(company_id, project_id, on_date)
+        if row["status"] in ("approved", "sent")
+        else None
+    )
+    if approved:
+        text, note = approved.text, approved.note
+    else:
+        report = build_report(company_id, project_id, on_date)
+        text, note = render_report(report, project_name=row["project"], on_date=on_date), None
+    # Plain ASCII: this goes into email and HTTP headers.
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", row["project"]).strip("-") or "project"
+    name = f"DPR-{slug}-{on_date.isoformat()}{'' if approved else '-DRAFT'}.pdf"
+    return name, render_pdf(text, company=row["company"], approved_note=note)
+
+
+def _attachment(company_id, project_id, on_date: date) -> tuple[str, bytes] | None:
+    """The PDF to attach. The email goes without it rather than not at all."""
+    try:
+        return report_pdf(company_id, project_id, on_date)
+    except Exception:
+        log.exception("PDF could not be made; emailing the report as text only")
+        return None
+
+
 def deliver_daily_report(
     company_id: UUID | str, project_id: UUID | str, on_date: date
 ) -> tuple[str, str]:
@@ -65,22 +144,10 @@ def deliver_daily_report(
         # not been approved leaves the company.
         raise PermissionError(f"report is {row['status']}, not approved")
 
-    # Exactly the text the approver read, not a fresh rebuild: an update that
-    # arrived after the report was submitted has been approved by nobody.
-    from app.agents.report_approval import thread_for
-
-    base = thread_for(project_id, on_date)
-    with tenant(company_id) as conn, conn.cursor() as cur:
-        cur.execute(
-            "SELECT detail FROM approvals"
-            " WHERE (thread_id = %s OR starts_with(thread_id, %s)) AND status = 'approved'"
-            " ORDER BY decided_at DESC LIMIT 1",
-            (base, base + ":"),
-        )
-        approval = cur.fetchone()
-    if approval is None or not approval["detail"]:
+    approved = approved_text(company_id, project_id, on_date)
+    if approved is None:
         raise PermissionError("no approved text on record for this report")
-    text = approval["detail"]
+    text = approved.text
     subject = f"Daily progress report - {row['name']} - {on_date.strftime('%d %b %Y')}"
     recipients = list(row["report_recipients"] or [])
 
@@ -92,7 +159,7 @@ def deliver_daily_report(
         return "approved", "Approved. Not sent: this project has no report recipients set."
 
     try:
-        send_email(recipients, subject, text)
+        send_email(recipients, subject, text, _attachment(company_id, project_id, on_date))
     except EmailError as exc:
         for r in recipients:
             _record(

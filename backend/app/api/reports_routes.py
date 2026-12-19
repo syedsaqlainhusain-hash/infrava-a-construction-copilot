@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import date
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import BaseModel, Field
 
 from app.agents.corrections import CorrectionError, correct_update, list_updates
@@ -67,6 +67,27 @@ def read_report(project_id: UUID, on_date: date, user: CurrentUser) -> ReportOut
 def read_todays_report(project_id: UUID, user: CurrentUser) -> ReportOut:
     """Today's report, in site-local time."""
     return read_report(project_id, site_date(), user)
+
+
+@router.get(
+    "/projects/{project_id}/reports/{on_date}/pdf",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+def read_report_pdf(project_id: UUID, on_date: date, user: CurrentUser) -> Response:
+    """The day's report to print or forward: as approved, or marked DRAFT."""
+    project_or_404(user, project_id)
+    from app.delivery import report_pdf
+
+    try:
+        name, data = report_pdf(user.company_id, project_id, on_date)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return Response(
+        data,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
 
 
 @router.post(

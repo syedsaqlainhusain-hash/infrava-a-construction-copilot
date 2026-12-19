@@ -285,7 +285,7 @@ def _submit(site) -> None:
 def test_send_back_correct_resubmit_approve(site, tg, monkeypatch):
     """The whole loop, by button. What is emailed is exactly what was approved."""
     emailed = []
-    monkeypatch.setattr(delivery, "send_email", lambda to, subject, body: emailed.append(body))
+    monkeypatch.setattr(delivery, "send_email", lambda to, subject, body, pdf: emailed.append(body))
     with tenant(site.cid) as conn, conn.cursor() as cur:
         cur.execute(
             "UPDATE projects SET report_recipients = '{pm@client.in}' WHERE id = %s", (site.pid,)

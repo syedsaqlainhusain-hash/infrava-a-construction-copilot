@@ -392,7 +392,7 @@ def test_store_keeper_cannot_approve_but_engineer_can_and_it_is_delivered(world,
     from app import delivery
 
     monkeypatch.setattr(
-        delivery, "send_email", lambda to, subject, body: sent.append((to, subject, body))
+        delivery, "send_email", lambda to, subject, body, pdf: sent.append((to, subject, body))
     )
 
     r = client.post(f"/projects/{pid}/reports/{DAY.isoformat()}/submit", headers=world["engineer"])

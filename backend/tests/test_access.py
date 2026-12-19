@@ -226,7 +226,9 @@ def test_an_approved_day_cannot_be_changed_underneath(org, monkeypatch):
 def test_an_approved_report_can_be_sent_again_with_the_approved_text(org, monkeypatch):
     pid, day = org["a"], DAY.isoformat()
     sent = []
-    monkeypatch.setattr(delivery, "send_email", lambda to, subject, body: sent.append((to, body)))
+    monkeypatch.setattr(
+        delivery, "send_email", lambda to, subject, body, pdf: sent.append((to, body))
+    )
     url = f"/projects/{pid}/reports/{day}/send"
     # No recipients yet: stays approved, and says why.
     r = client.post(url, headers=org["engineer"])

@@ -18,7 +18,10 @@ class EmailError(RuntimeError):
     pass
 
 
-def send_email(to: list[str], subject: str, body: str) -> None:
+def send_email(
+    to: list[str], subject: str, body: str, attachment: tuple[str, bytes] | None = None
+) -> None:
+    """Send one email. `attachment` is (file name, PDF bytes)."""
     s = get_settings()
     if not s.email_enabled:
         raise EmailError("Email is not configured: set SMTP_HOST (and SMTP_USER/SMTP_PASSWORD).")
@@ -33,6 +36,9 @@ def send_email(to: list[str], subject: str, body: str) -> None:
     msg["To"] = ", ".join(to)
     msg["Subject"] = subject
     msg.set_content(body)
+    if attachment:
+        name, data = attachment
+        msg.add_attachment(data, maintype="application", subtype="pdf", filename=name)
 
     try:
         if s.smtp_port == 465:
