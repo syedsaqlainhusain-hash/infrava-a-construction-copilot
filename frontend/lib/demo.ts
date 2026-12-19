@@ -85,61 +85,6 @@ export const ACTIVITY_LABELS: Record<string, string> = {
   PLASTER_12MM_m2: "Plaster 12 mm (m²)",
 };
 
-/* ---------- approvals ---------- */
-
-export type Approval = {
-  id: string;
-  kind: "Daily report" | "Variance flag" | "Procurement" | "Email";
-  title: string;
-  summary: string;
-  raisedBy: string;
-  waitingFor: string;
-  severity: "routine" | "attention" | "urgent";
-};
-
-export const DEMO_APPROVALS: Approval[] = [
-  {
-    id: "apr-1",
-    kind: "Daily report",
-    title: "DPR · 10 Dec · Tower B",
-    summary:
-      "Drafted from 14 site messages and 3 voice notes. L7 slab cast 142 m³, plaster 310 m², 2 pours deferred to 11 Dec.",
-    raisedBy: "Daily Site Report agent",
-    waitingFor: "2 h 10 m",
-    severity: "routine",
-  },
-  {
-    id: "apr-2",
-    kind: "Variance flag",
-    title: "Cement +4.74% against work done",
-    summary:
-      "1,255 bags issued against 1,198.2 theoretical for 1–10 Dec. Beyond the ±3% tolerance for this project.",
-    raisedBy: "Material Reconciliation agent",
-    waitingFor: "35 m",
-    severity: "attention",
-  },
-  {
-    id: "apr-3",
-    kind: "Procurement",
-    title: "Reorder 8 mm stirrup steel · 2.4 MT",
-    summary:
-      "Stock covers 4 working days at the current pour rate. Draft enquiry to 3 approved vendors, nothing sent yet.",
-    raisedBy: "Coordinator",
-    waitingFor: "1 d 4 h",
-    severity: "urgent",
-  },
-  {
-    id: "apr-4",
-    kind: "Email",
-    title: "Reply to consultant RFI · beam B-412",
-    summary:
-      "Answer drafted with citation to structural spec Rev C, page 14, clause 5.2. Needs the design engineer's sign-off.",
-    raisedBy: "Document Intelligence agent",
-    waitingFor: "6 h",
-    severity: "attention",
-  },
-];
-
 /* ---------- documents ---------- */
 
 export type Doc = {
@@ -170,42 +115,3 @@ export const DEMO_ANSWER = {
     { doc: "Structural specification", revision: "Rev C", page: 86, clause: "5.2" },
   ] as Citation[],
 };
-
-/* ---------- daily report ---------- */
-
-export const DEMO_DPR = {
-  date: "10 December 2026",
-  project: "Riverside — Tower B",
-  weather: "Clear, 31 °C · no rain stoppage",
-  manpower: [
-    { trade: "Mason", planned: 24, actual: 22 },
-    { trade: "Bar bender", planned: 16, actual: 16 },
-    { trade: "Carpenter", planned: 12, actual: 9 },
-    { trade: "Helper", planned: 30, actual: 31 },
-  ],
-  progress: [
-    { activity: "RCC M25 — L7 slab", unit: "m³", planned: 150, actual: 142 },
-    { activity: "Plaster 12 mm — L4 internal", unit: "m²", planned: 280, actual: 310 },
-    { activity: "Brickwork 230 mm — L5", unit: "m³", planned: 30, actual: 24 },
-  ],
-  issues: [
-    "Carpenter shortage of 3 against plan; shuttering for L8 beams slipped by half a day.",
-    "Aggregate delivery short by 4 m³ against challan — store keeper raised with vendor.",
-  ],
-  sources: [
-    { at: "06:42", from: "Site engineer (voice, Hinglish)", text: "L7 slab cast ho gaya, 142 cube daala" },
-    { at: "11:15", from: "Store keeper (photo)", text: "Challan #4471 — 40 m³ aggregate" },
-    { at: "17:58", from: "Supervisor (text)", text: "Plaster L4 finished 310 sqm, brickwork 24 cube only" },
-  ],
-};
-
-/* ---------- activity feed ---------- */
-
-export const DEMO_FEED = [
-  { at: "17:58", agent: "Daily Site Report", text: "DPR for 10 Dec drafted — waiting for approval", tone: "brass" as const },
-  { at: "16:20", agent: "Material Reconciliation", text: "Cement variance +4.74% flagged for 1–10 Dec", tone: "rose" as const },
-  { at: "14:05", agent: "Document Intelligence", text: "Answered RFI on beam B-412 with 2 citations", tone: "teal" as const },
-  { at: "11:15", agent: "Coordinator", text: "Challan photo routed to material reconciliation", tone: "indigo" as const },
-  { at: "09:30", agent: "Document Intelligence", text: "Structural spec Rev C indexed — 126 pages", tone: "teal" as const },
-  { at: "06:42", agent: "Coordinator", text: "Voice note transcribed and classified as work done", tone: "indigo" as const },
-];
