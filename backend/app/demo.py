@@ -283,6 +283,7 @@ def is_demo(company_id: UUID) -> bool:
 def create_demo_company(email: str, name: str, today: date | None = None) -> Principal:
     """A new demo company with its sample project, its one user its admin."""
     from app.agents.site_report import SITE_TZ
+    from app.ingest.store import embed_soon
 
     company_id = create_company(f"{name} (demo)")
     with tenant(company_id) as conn, conn.cursor() as cur:
@@ -296,6 +297,7 @@ def create_demo_company(email: str, name: str, today: date | None = None) -> Pri
             (company_id, f"user:{principal.user_id}", company_id),
         )
     seed_documents(company_id, project_id)
+    embed_soon(company_id)
     seed_norms(company_id, project_id)
     seed_activity(company_id, project_id, DEMO_PROJECT, today or datetime.now(SITE_TZ).date())
     return principal

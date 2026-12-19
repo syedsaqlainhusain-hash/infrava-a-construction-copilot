@@ -21,7 +21,7 @@ from app.agents.documents import answer_question
 from app.api.deps import CurrentUser, demo_limit, project_or_404, visible_projects
 from app.db.session import tenant
 from app.ingest.parse import UnsupportedFile
-from app.ingest.store import DOC_TYPES, ingest_document
+from app.ingest.store import DOC_TYPES, embed_soon, ingest_document
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["projects"])
@@ -200,6 +200,9 @@ async def upload_document(
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail=str(exc)
         ) from exc
+
+    if not result.duplicate:
+        embed_soon(user.company_id)
 
     message = (
         "Already uploaded; nothing re-indexed."
