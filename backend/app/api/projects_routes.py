@@ -72,6 +72,7 @@ class CitationOut(BaseModel):
     revision: str | None = None
     page: int | None = None
     clause: str | None = None
+    doc_type: str | None = None
     text: str
 
 
@@ -210,17 +211,19 @@ async def upload_document(
         else f"Indexed {result.chunks} chunks from {result.pages} pages."
     )
 
-    # A BOQ spreadsheet is also read into boq_items, row by row, in code.
+    # A BOQ is also read into boq_items, row by row, in code.
     boq_count = 0
     if doc_type == "boq" and not result.duplicate:
         from app.api.planning_routes import store_boq
-        from app.ingest.boq import parse_boq
-        from app.ingest.tables import TableError, read_sheets
+        from app.ingest.boq_text import read_boq
+        from app.ingest.tables import TableError
 
         try:
-            items = parse_boq(read_sheets(data, file.filename or "boq.xlsx"))
-            boq_count = store_boq(user.company_id, project_id, result.document_id, items)
+            reading = read_boq(data, file.filename or "boq.xlsx")
+            boq_count = store_boq(user.company_id, project_id, result.document_id, reading.items)
             message += f" Read {boq_count} BOQ items."
+            if reading.unread:
+                message += f" Not read, please check: {', '.join(reading.unread)}."
         except TableError as exc:
             message += f" BOQ items not read: {exc}"
 
@@ -274,6 +277,7 @@ def ask(project_id: UUID, body: AskIn, user: CurrentUser) -> AskOut:
                 revision=c.revision,
                 page=c.page,
                 clause=c.clause,
+                doc_type=c.doc_type,
                 text=c.text(),
             )
             for c in answer.citations

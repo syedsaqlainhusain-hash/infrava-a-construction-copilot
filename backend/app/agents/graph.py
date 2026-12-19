@@ -88,6 +88,9 @@ def document_agent(state: FlowState, config) -> FlowState:
         state["message"],
         project_name=state.get("project_name") or "this project",
         language=language,
+        # Documents are in English; a Hindi or Hinglish question also searches
+        # with the coordinator's English summary of it.
+        english=route.get("summary_en") if language != "English" else None,
         chat_json=config.get("configurable", {}).get("chat_json"),
     )
 
@@ -105,6 +108,7 @@ def document_agent(state: FlowState, config) -> FlowState:
                 "revision": c.revision,
                 "page": c.page,
                 "clause": c.clause,
+                "doc_type": c.doc_type,
                 "text": c.text(),
             }
             for c in answer.citations

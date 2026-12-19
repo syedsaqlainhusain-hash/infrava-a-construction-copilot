@@ -62,6 +62,11 @@ MIN_SIMILARITY = 0.40
 RRF_K = 60
 
 
+def place(doc_type: str | None, clause: str) -> str:
+    """How a person names it: 'cl. 5.2' of a specification, 'item 3.2' of a BOQ."""
+    return f"item {clause}" if doc_type == "boq" else f"cl. {clause}"
+
+
 @dataclass(frozen=True)
 class Hit:
     """One retrieved chunk, with everything a citation needs."""
@@ -85,7 +90,7 @@ class Hit:
         if self.page is not None:
             parts.append(f"page {self.page}")
         if self.clause:
-            parts.append(f"cl. {self.clause}")
+            parts.append(place(self.doc_type, self.clause))
         return ", ".join(parts)
 
 

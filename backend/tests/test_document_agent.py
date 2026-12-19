@@ -249,3 +249,45 @@ def test_a_document_question_without_a_project_does_not_guess(project):
     )
     assert out["reply"] == NO_PROJECT
     assert out["citations"] == []
+
+
+def test_a_hindi_question_also_searches_in_english(project):
+    """The answer is to the question as asked; the English only finds the clause."""
+    company_id, project_id = project
+    seen: list[tuple[str, str]] = []
+
+    def model(role, messages, **kwargs):
+        seen.append((role, messages[0]["content"]))
+        if role == "router":
+            return {"query": "clear cover for columns"}
+        return {"found": True, "answer": "40 mm", "sources": ["S1"]}
+
+    question = "कॉलम में कवर कितना होना चाहिए?"
+    answer = answer_question(company_id, project_id, question, chat_json=model)
+    assert answer.found and "Structural specification" in answer.citations[0].text()
+    assert [role for role, _ in seen] == ["router", "writer"]
+    assert question in seen[0][1] and f"Question: {question}" in seen[1][1]
+
+
+def test_a_failed_translation_does_not_stop_the_search(project):
+    company_id, project_id = project
+
+    def model(role, messages, **kwargs):
+        if role == "router":
+            return {"nonsense": 1}
+        return {"found": True, "answer": "40 mm", "sources": ["S1"]}
+
+    answer = answer_question(company_id, project_id, "columns का cover कितना?", chat_json=model)
+    assert answer.found
+
+
+def test_an_english_question_is_not_translated(project):
+    company_id, project_id = project
+    roles = []
+
+    def model(role, messages, **kwargs):
+        roles.append(role)
+        return {"found": True, "answer": "40 mm", "sources": ["S1"]}
+
+    answer_question(company_id, project_id, "cover for 20ø bars in columns?", chat_json=model)
+    assert roles == ["writer"]
