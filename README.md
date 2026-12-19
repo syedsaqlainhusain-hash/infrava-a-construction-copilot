@@ -43,17 +43,27 @@ docker compose up -d
 cd backend
 python -m venv .venv
 # Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[dev,semantic]"
 cp ../.env.example ../.env   # then fill in GROQ_API_KEY and JWT_SECRET
 python -m app.db.migrate     # apply the schema (safe to re-run)
-python -m scripts.seed_demo  # demo company, user and documents
+python -m scripts.seed_demo  # demo company, documents and sample updates
+python -m scripts.setup_embeddings   # optional: search by meaning (570 MB, once)
 uvicorn app.main:app --reload
 
-# 3. Tests
-pytest
+# 3. Telegram bot (optional, one copy only; needs TELEGRAM_BOT_TOKEN)
+python -m scripts.telegram_bot
+
+# 4. Web app
+cd ../frontend
+npm install
+cp .env.local.example .env.local
+npm run dev
+
+# 5. Tests (they use a local database of their own)
+cd ../backend && pytest
 ```
 
-Open http://localhost:8000/docs for the API.
+Open http://localhost:3000 for the web app and http://localhost:8000/docs for the API.
 
 ## Project layout
 
