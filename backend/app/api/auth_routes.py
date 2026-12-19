@@ -9,7 +9,7 @@ from collections import defaultdict, deque
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr
 
-from app.api.deps import CurrentUser
+from app.api.deps import CurrentUser, client_address
 from app.auth import AuthError, authenticate, create_token
 from app.config import get_settings
 
@@ -36,6 +36,9 @@ class MeOut(BaseModel):
     is_admin: bool = False
     phone: str | None = None
     is_demo: bool = False
+    company: str = ""
+    # Runs Infrava itself: may decide on pilot requests.
+    is_platform_owner: bool = False
 
 
 # Failed attempts in the last WINDOW seconds, per email and per client
@@ -64,7 +67,7 @@ def login(body: LoginIn, request: Request) -> LoginOut:
         )
     keys = (
         f"email:{str(body.email).lower()}",
-        f"addr:{request.client.host if request.client else '-'}",
+        f"addr:{client_address(request)}",
     )
     now = time.monotonic()
     with _lock:
@@ -97,10 +100,14 @@ def login(body: LoginIn, request: Request) -> LoginOut:
 @router.get("/me", response_model=MeOut)
 def me(user: CurrentUser) -> MeOut:
     from app.db.session import tenant
-    from app.demo import is_demo
+    from app.pilots import is_platform_owner
 
     with tenant(user.company_id) as conn, conn.cursor() as cur:
-        cur.execute("SELECT is_admin, phone FROM users WHERE id = %s", (user.user_id,))
+        cur.execute(
+            "SELECT u.is_admin, u.phone, c.name AS company, c.is_demo FROM users u"
+            " JOIN companies c ON c.id = u.company_id WHERE u.id = %s",
+            (user.user_id,),
+        )
         row = cur.fetchone() or {}
     return MeOut(
         user_id=str(user.user_id),
@@ -109,5 +116,7 @@ def me(user: CurrentUser) -> MeOut:
         email=user.email,
         is_admin=bool(row.get("is_admin")),
         phone=row.get("phone"),
-        is_demo=is_demo(user.company_id),
+        is_demo=bool(row.get("is_demo")),
+        company=row.get("company") or "",
+        is_platform_owner=is_platform_owner(user),
     )

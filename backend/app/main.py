@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -7,6 +9,7 @@ from app.api.auth_routes import router as auth_router
 from app.api.materials_routes import router as materials_router
 from app.api.overview_routes import router as overview_router
 from app.api.people_routes import router as people_router
+from app.api.pilots_routes import router as pilots_router
 from app.api.planning_routes import router as planning_router
 from app.api.projects_routes import router as projects_router
 from app.api.reports_routes import router as reports_router
@@ -16,10 +19,24 @@ from app.llm import LLMError
 
 settings = get_settings()
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    stop_bot = None
+    if settings.run_telegram_bot and settings.telegram_bot_token:
+        from app.channels.telegram_poll import start_beside_api
+
+        stop_bot = start_beside_api()
+    yield
+    if stop_bot:
+        stop_bot.set()
+
+
 app = FastAPI(
     title=settings.app_name,
     description=f"{settings.tagline} Agentic AI copilot for construction teams.",
     version="0.1.0",
+    lifespan=lifespan,
 )
 # The Next.js web app runs on a different origin in development.
 app.add_middleware(
@@ -52,4 +69,5 @@ app.include_router(approvals_router)
 app.include_router(materials_router)
 app.include_router(planning_router)
 app.include_router(people_router)
+app.include_router(pilots_router)
 app.include_router(overview_router)

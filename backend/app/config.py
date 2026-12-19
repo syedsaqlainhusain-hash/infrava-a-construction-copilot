@@ -66,9 +66,26 @@ class Settings(BaseSettings):
     demo_signup: bool = True
     demo_daily_model_calls: int = 40
 
+    # Infrava's own people (comma-separated emails): they see pilot requests and
+    # decide who gets a company. Recognised only when signed in with Clerk.
+    platform_owners: str = ""
+    # An Excel file kept up to date with the pilot requests. Empty = off; they
+    # can always be downloaded from the Pilot requests page.
+    pilot_requests_xlsx: str = ""
+
+    @property
+    def platform_owner_list(self) -> set[str]:
+        return {e.strip().lower() for e in self.platform_owners.split(",") if e.strip()}
+
     @property
     def clerk_enabled(self) -> bool:
         return bool(self.clerk_secret_key and self.clerk_publishable_key)
+
+    # Behind a host's proxy every request seems to come from the proxy. The header
+    # it puts the visitor's address in (Railway: x-real-ip) keeps sign-in and
+    # form limits per visitor. Only for a header the proxy always overwrites:
+    # otherwise a visitor could write their own.
+    client_ip_header: str = ""
 
     # Where uploaded documents are kept. The database stores a path relative to
     # this directory, never an absolute one, so the whole store can be moved or
@@ -92,6 +109,9 @@ class Settings(BaseSettings):
     # Telegram bot (from @BotFather). Run it with `python -m scripts.telegram_bot`.
     telegram_bot_token: str = ""
     telegram_api_base: str = "https://api.telegram.org"
+    # Run the bot inside the API process. For hosting, where one process does both;
+    # on a laptop leave it off and run the script.
+    run_telegram_bot: bool = False
     # Reminders the bot sends, in site time (app/reminders.py).
     remind_missing_at: time = time(17, 30)
     remind_approval_at: time = time(21, 0)

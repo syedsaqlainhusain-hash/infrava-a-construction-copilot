@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import base64
 import logging
+from dataclasses import replace
 from functools import lru_cache
 from uuid import UUID
 
@@ -201,4 +202,4 @@ def _link(clerk_user_id: str, user_id: UUID, company_id: UUID) -> None:
 
 
 def read_clerk_token(token: str) -> Principal:
-    return principal_for(verify_session_token(token)["sub"])
+    return replace(principal_for(verify_session_token(token)["sub"]), verified_email=True)

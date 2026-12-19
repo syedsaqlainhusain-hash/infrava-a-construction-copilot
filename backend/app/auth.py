@@ -62,6 +62,8 @@ class Principal:
     company_id: UUID
     email: str
     name: str
+    # Set only when Clerk vouched for the address on this very request.
+    verified_email: bool = False
 
 
 def hash_password(password: str) -> str:

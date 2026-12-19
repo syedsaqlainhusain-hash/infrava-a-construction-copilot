@@ -12,7 +12,7 @@ from typing import Annotated
 from uuid import UUID
 
 import jwt
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 
 from app.auth import AuthError, Principal, read_token
 from app.config import get_settings
@@ -57,6 +57,15 @@ def current_principal(
 
 
 CurrentUser = Annotated[Principal, Depends(current_principal)]
+
+
+def client_address(request: Request) -> str:
+    """The visitor's address, for rate limits. See CLIENT_IP_HEADER in config."""
+    header = get_settings().client_ip_header
+    if header and (forwarded := request.headers.get(header, "").strip()):
+        return forwarded
+    return request.client.host if request.client else "-"
+
 
 # A project is visible to a company admin and to the people on it. Everyone
 # else in the company gets the same 404 as for a project that does not exist.

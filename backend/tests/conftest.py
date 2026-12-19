@@ -28,6 +28,8 @@ for _name in (
     "LANGFUSE_HOST",
     "CLERK_SECRET_KEY",
     "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY",
+    "PLATFORM_OWNERS",
+    "PILOT_REQUESTS_XLSX",
 ):
     os.environ[_name] = ""
 # Results must not depend on whether a 570 MB model happens to be on this machine.
