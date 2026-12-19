@@ -6,6 +6,9 @@ Long polling: this process asks Telegram for messages, so it works from a
 laptop with no public address or tunnel. Run exactly one copy per bot.
 Messages sent while it is stopped are kept by Telegram for up to 24 hours and
 are handled when it starts again, filed under the day they were sent.
+
+It also sends the day's reminders (app/reminders.py), checked between polls,
+so at most a minute late.
 """
 
 from __future__ import annotations
@@ -18,12 +21,14 @@ from app.agents.graph import close_checkpointer
 from app.channels.telegram_flow import handle_update
 from app.db.session import close_pool, database_ready
 from app.integrations.telegram import TelegramClient, TelegramError
+from app.reminders import send_due
 
 log = logging.getLogger("telegram_bot")
 
 COMMANDS = [
     {"command": "project", "description": "See or change your project"},
     {"command": "approvals", "description": "Reports waiting for you"},
+    {"command": "pdf", "description": "Latest daily report as a PDF"},
     {"command": "help", "description": "What Infrava can do"},
 ]
 
@@ -55,6 +60,10 @@ def run(client: TelegramClient) -> None:
                 log.exception("update %s could not be handled", update["update_id"])
             # Confirmed either way: one bad message must not block the rest.
             offset = update["update_id"] + 1
+        try:
+            send_due(client.send)
+        except Exception:
+            log.exception("reminders could not be checked")
 
 
 if __name__ == "__main__":

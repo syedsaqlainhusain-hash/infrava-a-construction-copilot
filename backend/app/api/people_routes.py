@@ -237,6 +237,8 @@ class ProjectPatch(BaseModel):
     location: str | None = None
     client: str | None = None
     report_recipients: list[EmailStr] | None = Field(default=None, max_length=50)
+    # Telegram reminders about this project (app/reminders.py).
+    reminders: bool | None = None
 
 
 class ProjectSettingsOut(BaseModel):
@@ -245,6 +247,7 @@ class ProjectSettingsOut(BaseModel):
     location: str | None
     client: str | None
     report_recipients: list[str]
+    reminders: bool
 
 
 @router.get("/projects/{project_id}/settings", response_model=ProjectSettingsOut)
@@ -259,6 +262,7 @@ def project_settings(project_id: UUID, user: CurrentUser) -> ProjectSettingsOut:
         location=r["location"],
         client=r["client"],
         report_recipients=list(r["report_recipients"]),
+        reminders=(r["settings"] or {}).get("reminders", True),
     )
 
 
@@ -270,6 +274,14 @@ def update_project(project_id: UUID, body: ProjectPatch, user: CurrentUser) -> P
     fields = body.model_dump(exclude_unset=True)
     if "report_recipients" in fields:
         fields["report_recipients"] = sorted({str(e).lower() for e in body.report_recipients or []})
+    reminders = fields.pop("reminders", None)
+    if reminders is not None:
+        with tenant(user.company_id) as conn, conn.cursor() as cur:
+            cur.execute(
+                "UPDATE projects SET settings = settings"
+                " || jsonb_build_object('reminders', %s::boolean) WHERE id = %s",
+                (reminders, project_id),
+            )
     if fields:
         with tenant(user.company_id) as conn, conn.cursor() as cur:
             for column, value in fields.items():
@@ -292,14 +304,13 @@ def integrations(user: CurrentUser) -> list[IntegrationStatus]:
     """Which outside services are switched on. Never returns a key or password."""
     require_admin(user.company_id, user.user_id, "see integration settings")
     s = get_settings()
-    from app.db.migrate import pgvector_available
-    from app.db.session import connection, database_ready
+    from app import embeddings
+    from app.db.session import database_ready
+    from app.tools.search import vector_ready
 
     db_ok = database_ready()
-    vector = False
-    if db_ok:
-        with connection() as conn:
-            vector = pgvector_available(conn)
+    vector = db_ok and vector_ready()
+    semantic = vector and embeddings.available()
     return [
         IntegrationStatus(
             name="database",
@@ -308,10 +319,12 @@ def integrations(user: CurrentUser) -> list[IntegrationStatus]:
         ),
         IntegrationStatus(
             name="semantic_search",
-            configured=vector,
-            detail="pgvector installed"
-            if vector
-            else "pgvector not installed; full-text search only",
+            configured=semantic,
+            detail="bge-m3, run locally"
+            if semantic
+            else "Full-text search only: this database has no pgvector"
+            if not vector
+            else "Full-text search only: run python -m scripts.setup_embeddings",
         ),
         IntegrationStatus(
             name="llm",
