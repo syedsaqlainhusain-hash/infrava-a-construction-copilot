@@ -25,8 +25,11 @@ A **Coordinator** routes every incoming message to the right agent. Agents draft
 
 - **Backend:** Python 3.12+, FastAPI, LangGraph
 - **Models:** Groq API (`gpt-oss-120b`, `gpt-oss-20b`, `whisper-large-v3`), behind one adapter so models can be swapped for self-hosted Qwen later
-- **Data:** PostgreSQL 16 + pgvector, Valkey (Redis-compatible), Celery
-- **Documents:** Docling, pypdf, bge-m3 embeddings
+- **Data:** PostgreSQL 16 + pgvector (Supabase, Mumbai) with row-level security per company
+- **Documents:** pypdf, openpyxl, and bge-m3 embeddings run locally through ONNX Runtime
+- **Reports:** ReportLab, with Noto Sans for English and Hindi
+- **Site channel:** Telegram bot (WhatsApp is built and waiting for account approval)
+- **Sign-in:** Clerk
 - **Frontend:** Next.js, TypeScript, Tailwind, shadcn-style components (in `frontend/`)
 - **Tracing:** Langfuse (self-hosted)
 
