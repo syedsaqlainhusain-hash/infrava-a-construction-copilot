@@ -20,8 +20,9 @@ from uuid import UUID
 
 from app.config import get_settings
 from app.db.session import tenant
-from app.ingest.chunk import chunk_pages
-from app.ingest.parse import file_hash, parse
+from app.ingest.boq_text import boq_pdf_pages
+from app.ingest.chunk import Chunk, chunk_pages
+from app.ingest.parse import Page, file_hash, parse
 from app.llm import embed
 from app.tools.search import to_vector, vector_ready
 
@@ -54,6 +55,61 @@ def _store_file(company_id: UUID, project_id: UUID, digest: str, filename: str, 
     return relative.as_posix()
 
 
+def _read_pages(data: bytes, filename: str, doc_type: str) -> list[Page]:
+    if doc_type == "boq" and Path(filename).suffix.lower() == ".pdf":
+        return boq_pdf_pages(data)
+    return parse(data, filename)
+
+
+def _insert_chunks(
+    cur,
+    company_id: UUID,
+    project_id: UUID,
+    document_id: UUID,
+    revision: str | None,
+    chunks: list[Chunk],
+) -> None:
+    # executemany keeps a 500-page specification to one round trip per
+    # batch rather than one per clause.
+    if chunks:
+        cur.executemany(
+            "INSERT INTO chunks"
+            " (company_id, project_id, document_id, page, clause, revision, content)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            [
+                (company_id, project_id, document_id, c.page, c.clause, revision, c.content)
+                for c in chunks
+            ],
+        )
+
+
+def rechunk_document(company_id: UUID, document_id: UUID) -> IngestResult:
+    """Split an already stored file again, after the splitting rules have changed.
+
+    The file itself is read from storage, so nobody has to upload it twice.
+    The old chunks go and the new ones arrive in one transaction, and the new
+    ones have no vector until `embed_missing` runs.
+    """
+    with tenant(company_id) as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT d.project_id, d.doc_type, d.file_url,"
+            "       (SELECT max(revision) FROM chunks c WHERE c.document_id = d.id) AS revision"
+            " FROM documents d WHERE d.id = %s FOR UPDATE OF d",
+            (document_id,),
+        )
+        doc = cur.fetchone()
+        if doc is None:
+            raise LookupError(f"No document {document_id} in this company.")
+        data = (Path(get_settings().storage_dir) / doc["file_url"]).read_bytes()
+        pages = _read_pages(data, doc["file_url"], doc["doc_type"])
+        chunks = chunk_pages(pages, doc["doc_type"])
+        if not chunks:
+            raise ValueError("Nothing readable was found; the old chunks were kept.")
+        cur.execute("DELETE FROM chunks WHERE document_id = %s", (document_id,))
+        _insert_chunks(cur, company_id, doc["project_id"], document_id, doc["revision"], chunks)
+    return IngestResult(document_id, chunks=len(chunks), pages=len(pages), duplicate=False)
+
+
 def ingest_document(
     company_id: UUID,
     project_id: UUID,
@@ -71,7 +127,7 @@ def ingest_document(
         raise ValueError(f"doc_type must be one of {sorted(DOC_TYPES)}, got {doc_type!r}")
 
     digest = file_hash(data)
-    pages = parse(data, filename)
+    pages = _read_pages(data, filename, doc_type)
     chunks = chunk_pages(pages, doc_type)
 
     with tenant(company_id) as conn, conn.cursor() as cur:
@@ -103,18 +159,7 @@ def ingest_document(
         )
         document_id = cur.fetchone()["id"]
 
-        # executemany keeps a 500-page specification to one round trip per
-        # batch rather than one per clause.
-        if chunks:
-            cur.executemany(
-                "INSERT INTO chunks"
-                " (company_id, project_id, document_id, page, clause, revision, content)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                [
-                    (company_id, project_id, document_id, c.page, c.clause, revision, c.content)
-                    for c in chunks
-                ],
-            )
+        _insert_chunks(cur, company_id, project_id, document_id, revision, chunks)
 
     log.info("ingested %s: %d pages, %d chunks", filename, len(pages), len(chunks))
     return IngestResult(document_id, chunks=len(chunks), pages=len(pages), duplicate=False)

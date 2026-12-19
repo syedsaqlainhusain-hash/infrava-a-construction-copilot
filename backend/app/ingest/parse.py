@@ -40,8 +40,12 @@ def file_hash(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def parse_pdf(data: bytes) -> list[Page]:
+def parse_pdf(data: bytes, *, layout: bool = False) -> list[Page]:
     """Extract the text layer of a PDF, one Page per page.
+
+    `layout` reads by position on the page instead of by the order the file
+    draws things in. Some programs write a table cell by cell, and only their
+    position says which cells make a row.
 
     Pages with no text layer come back empty rather than raising: a drawing set
     is routinely a mix of vector sheets that carry text and scanned sheets that
@@ -54,7 +58,7 @@ def parse_pdf(data: bytes) -> list[Page]:
     pages = []
     for i, page in enumerate(reader.pages, start=1):
         try:
-            text = page.extract_text() or ""
+            text = page.extract_text(extraction_mode="layout" if layout else "plain") or ""
         except Exception:  # noqa: BLE001 - one bad page must not lose the other 200
             text = ""
         pages.append(Page(number=i, text=text))
@@ -80,7 +84,8 @@ def parse_xlsx(data: bytes) -> list[Page]:
         for i, ws in enumerate(wb.worksheets, start=1):
             lines = [ws.title]
             for row in ws.iter_rows(values_only=True):
-                cells = ["" if c is None else str(c) for c in row]
+                # One row, one line: a cell wrapped with Alt+Enter must not split it.
+                cells = ["" if c is None else " ".join(str(c).split()) for c in row]
                 if any(c.strip() for c in cells):
                     lines.append("\t".join(cells).rstrip())
             pages.append(Page(number=i, text="\n".join(lines)))

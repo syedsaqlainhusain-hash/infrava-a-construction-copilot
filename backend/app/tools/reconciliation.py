@@ -54,6 +54,9 @@ for canonical, names in {
     for name in names:
         _UNIT_SYNONYMS[name] = canonical
 
+# Every spelling of a unit that is recognised, for reading a BOQ.
+UNIT_NAMES = frozenset(_UNIT_SYNONYMS)
+
 # Exact conversions only. Kilograms per unit.
 _MASS = {"kg": 1.0, "quintal": 100.0, "MT": 1000.0}
 

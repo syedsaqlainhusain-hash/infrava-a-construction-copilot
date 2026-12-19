@@ -9,9 +9,12 @@ construction people refer to a document:
 - drawings -> one chunk per sheet (title block plus notes), because a drawing
   is referred to by sheet and revision, never by paragraph;
 - minutes of meeting -> one chunk per numbered item;
+- a BOQ -> one chunk per item, cited by its item number, with the column
+  headings and section it stands under repeated above it: "28.00 8,200" means
+  nothing without "Qty  Rate";
 - anything else -> fixed-size pieces on paragraph boundaries.
 
-Chunks never overlap. Overlap is a common retrieval trick, but it would let the
+Chunks never overlap (a BOQ's repeated headings aside). Overlap is a common retrieval trick, but it would let the
 same sentence be cited under two different clause numbers, and CLAUDE.md rule 2
 requires a citation to identify exactly one place in the source.
 """
@@ -21,6 +24,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from app.ingest.boq_text import boq_groups
 from app.ingest.parse import Page
 
 # A clause heading: "5.2 Concrete", "5.2.1 Cover", "7. Workmanship",
@@ -133,11 +137,31 @@ def _by_sheet(pages: list[Page]) -> list[Chunk]:
     return chunks
 
 
+def _by_boq_item(pages: list[Page]) -> list[Chunk]:
+    """One chunk per BOQ item; the title, totals and notes are chunks of their own."""
+    groups = boq_groups(pages)
+    if not any(g.code or g.quantity_lines for g in groups):
+        return _by_sheet(pages)  # no items recognised: still searchable, as sheets
+    chunks: list[Chunk] = []
+    for group in groups:
+        body = "\n".join(group.lines)
+        short = len(body) < MIN_CHARS
+        # A short heading is already above each of its items. A short item or
+        # total is kept however short it is.
+        if short and (group.is_context or not (group.code or group.quantity_lines or group.tail)):
+            continue
+        for piece in _split_long(group.text()):
+            chunks.append(Chunk(content=piece, page=group.page, clause=group.code))
+    return chunks
+
+
 def chunk_pages(pages: list[Page], doc_type: str) -> list[Chunk]:
     """Split parsed pages according to the document's type.
 
     `doc_type` matches the CHECK constraint on `documents.doc_type`.
     """
+    if doc_type == "boq":
+        return _by_boq_item(pages)
     if doc_type in CLAUSE_DOC_TYPES:
         chunks = _by_clause(pages)
         # A spec with no detectable numbering (a scan, or an unusual layout)
