@@ -8,6 +8,7 @@ import { Logo } from "@/components/site/logo";
 import { NAV } from "./nav-items";
 import { useSession } from "./session";
 import { usePendingCount } from "./pending-count";
+import { API_URL } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 /** "Riverside - Tower B" -> "RT"; a single word -> its first two letters. */
@@ -34,7 +35,13 @@ export function ProjectSwitcher() {
   if (!project) {
     return (
       <div className="rounded-xl border border-line-soft bg-ink-900/60 p-2.5 text-[0.75rem] text-faint">
-        {projects.length === 0 ? "No projects yet" : "Loading projects…"}
+        {projects.length === 0 ? (
+          <Link href="/app/setup" className="focus-ring rounded text-brass-300 hover:text-paper">
+            Add your first project
+          </Link>
+        ) : (
+          "Loading projects…"
+        )}
       </div>
     );
   }
@@ -103,7 +110,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
       <nav className="flex-1">
         <ul className="space-y-1">
-          {NAV.map((item) => {
+          {NAV.filter((i) => !i.ownerOnly || me?.is_platform_owner).map((item) => {
             const active = pathname === item.href;
             // The only counted badge is the approval queue, and the count is
             // the backend's, not a fixture.
@@ -147,15 +154,17 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
       </nav>
 
       <div className="space-y-3 border-t border-line-soft pt-4">
-        <a
-          href="http://localhost:8000/docs"
-          target="_blank"
-          rel="noreferrer"
-          className="focus-ring flex items-center gap-2 rounded-lg px-3 py-2 text-[0.75rem] text-faint transition-colors hover:text-dim"
-        >
-          <ExternalLink className="size-3.5" />
-          API docs
-        </a>
+        {process.env.NODE_ENV === "development" ? (
+          <a
+            href={`${API_URL}/docs`}
+            target="_blank"
+            rel="noreferrer"
+            className="focus-ring flex items-center gap-2 rounded-lg px-3 py-2 text-[0.75rem] text-faint transition-colors hover:text-dim"
+          >
+            <ExternalLink className="size-3.5" />
+            API docs
+          </a>
+        ) : null}
         <div className="flex items-center gap-3 rounded-xl px-2 py-1.5">
           <span className="grid size-8 shrink-0 place-items-center rounded-full bg-surface-3 text-[0.6875rem] font-semibold text-dim">
             {me ? initials(me.name) : "··"}
@@ -164,8 +173,8 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
             <span className="block truncate text-[0.8125rem] text-paper">
               {me?.name ?? "—"}
             </span>
-            <span className="block truncate text-[0.6875rem] text-faint">
-              {me?.email ?? ""}
+            <span className="block truncate text-[0.6875rem] text-faint" title={me?.email ?? ""}>
+              {me?.company || me?.email || ""}
             </span>
           </span>
           <button

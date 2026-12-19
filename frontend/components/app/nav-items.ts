@@ -5,6 +5,8 @@ import {
   ClipboardList,
   Scale,
   BadgeCheck,
+  Settings2,
+  Inbox,
   type LucideIcon,
 } from "lucide-react";
 
@@ -13,6 +15,8 @@ export type NavItem = {
   label: string;
   icon: LucideIcon;
   hint: string;
+  /** Shown only to the people who run Infrava. */
+  ownerOnly?: boolean;
 };
 
 export const NAV: NavItem[] = [
@@ -51,5 +55,18 @@ export const NAV: NavItem[] = [
     label: "Approvals",
     icon: BadgeCheck,
     hint: "Nothing leaves without a person",
+  },
+  {
+    href: "/app/setup",
+    label: "Project setup",
+    icon: Settings2,
+    hint: "Your project, team and plan",
+  },
+  {
+    href: "/app/pilots",
+    label: "Pilot requests",
+    icon: Inbox,
+    hint: "Who asked, and who gets a company",
+    ownerOnly: true,
   },
 ];
