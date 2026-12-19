@@ -105,6 +105,23 @@ def chat_json(role: Role, messages: list[dict[str, str]], **kwargs) -> dict:
     raise LLMError(f"Model returned invalid JSON twice: {last_error}")
 
 
+def embed(texts: list[str]) -> list[list[float]] | None:
+    """Vectors for semantic search, or None when it is off or the model fails.
+
+    None rather than an error: search still has full text, and a question
+    answered by words alone is better than one not answered.
+    """
+    from app import embeddings
+
+    if not texts or not embeddings.available():
+        return None
+    try:
+        return embeddings.encode(texts)
+    except Exception:
+        log.exception("embedding failed; using full-text search only")
+        return None
+
+
 def transcribe(audio_bytes: bytes, filename: str, language: str | None = None) -> str:
     """Speech to text (Groq Whisper). Returns the transcript text."""
     s = get_settings()

@@ -20,15 +20,19 @@ dependencies = [
     # Document parsing is core, not optional: ingestion is the product.
     "pypdf>=4",
     "openpyxl>=3.1",
+    "reportlab>=4.4",              # the daily report as a PDF (BSD)
+    "uharfbuzz>=0.45",             # shapes Devanagari in that PDF (Apache)
     # Verify TLS against the OS certificate store (see app/__init__.py).
     "truststore>=0.9",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.5"]
-# Heavy extras, each pulling in torch: layout-aware parsing and embeddings.
-# Not needed to run the product, which falls back to full-text search.
-documents = ["docling>=2", "sentence-transformers>=3"]
+# Semantic search (then: python -m scripts.setup_embeddings). Without it the
+# product runs on full-text search. tokenizers 1.0 is a different API.
+semantic = ["onnxruntime>=1.20", "tokenizers>=0.21,<1"]
+# Heavy, pulls in torch: layout-aware parsing.
+documents = ["docling>=2"]
 workers = ["celery>=5.4", "redis>=5"]
 
 [build-system]
