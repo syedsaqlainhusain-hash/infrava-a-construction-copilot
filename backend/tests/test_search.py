@@ -12,7 +12,7 @@ import pytest
 from app.db.provision import create_company, create_project
 from app.db.session import database_ready
 from app.ingest.store import ingest_document
-from app.tools.search import extract_identifiers, search_documents
+from app.tools.search import extract_identifiers, fuse, search_documents, to_vector
 
 pytestmark = pytest.mark.skipif(
     not database_ready(), reason="no database reachable; see README to start one"
@@ -143,3 +143,60 @@ def test_another_company_cannot_search_this_project(project):
     outsider = create_company("Rival Infra (search)")
     hits = search_documents(outsider, project_id, "clear cover for columns")
     assert hits == []
+
+
+# ----------------------------------------------------------- by meaning
+#
+# The local test server has no pgvector, so the vector query itself is checked
+# against Supabase by hand. What decides the answer -- the merging -- is pure.
+
+
+def _row(chunk: str, *, identifier: bool = False, status: str | None = None) -> dict:
+    return {"chunk_id": chunk, "names_identifier": identifier, "status": status, "score": 9.9}
+
+
+def _order(rows: list[dict]) -> list[str]:
+    return [r["chunk_id"] for r in rows]
+
+
+def test_a_chunk_found_both_ways_beats_one_found_one_way():
+    words = [_row("a"), _row("both")]
+    meaning = [_row("c"), _row("both")]
+    merged = fuse(words, meaning, limit=10)
+    # both: 1/62 + 1/62 = 0.032258; a and c: 1/61 = 0.016393
+    assert _order(merged)[0] == "both"
+    assert merged[0]["score"] == pytest.approx(0.032258, abs=1e-6)
+    assert merged[1]["score"] == pytest.approx(0.016393, abs=1e-6)
+
+
+def test_an_exact_mark_still_comes_first_after_merging():
+    words = [_row("other"), _row("B-412", identifier=True)]
+    meaning = [_row("other")]
+    assert _order(fuse(words, meaning, limit=10)) == ["B-412", "other"]
+
+
+def test_a_superseded_sheet_still_comes_last_after_merging():
+    old = _row("rev B", status="superseded")
+    merged = fuse([old], [old, _row("rev C", status="current")], limit=10)
+    assert _order(merged) == ["rev C", "rev B"]
+
+
+def test_meaning_alone_can_find_a_clause_and_the_limit_holds():
+    assert _order(fuse([], [_row("a"), _row("b"), _row("c")], limit=2)) == ["a", "b"]
+
+
+def test_a_broken_model_leaves_word_search_working(project, monkeypatch):
+    from app import embeddings
+
+    def broken(texts):
+        raise RuntimeError("no such file")
+
+    monkeypatch.setattr(embeddings, "available", lambda: True)
+    monkeypatch.setattr(embeddings, "encode", broken)
+    company_id, project_id = project
+    hits = search_documents(company_id, project_id, "how much clear cover is needed for columns")
+    assert hits[0].clause == "5.2"
+
+
+def test_vectors_are_written_the_way_pgvector_reads_them():
+    assert to_vector([0.5, -0.25]) == "[0.500000,-0.250000]"

@@ -13,6 +13,7 @@ times, crowding out the clause that actually answers the question.
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
@@ -21,6 +22,8 @@ from app.config import get_settings
 from app.db.session import tenant
 from app.ingest.chunk import chunk_pages
 from app.ingest.parse import file_hash, parse
+from app.llm import embed
+from app.tools.search import to_vector, vector_ready
 
 log = logging.getLogger(__name__)
 
@@ -115,3 +118,55 @@ def ingest_document(
 
     log.info("ingested %s: %d pages, %d chunks", filename, len(pages), len(chunks))
     return IngestResult(document_id, chunks=len(chunks), pages=len(pages), duplicate=False)
+
+
+# ---------------------------------------------------------------- embeddings
+
+EMBED_BATCH = 32
+# One worker: embedding uses every core, and two documents at once would only
+# make both slower and the API sluggish.
+_embedder = ThreadPoolExecutor(max_workers=1, thread_name_prefix="embed")
+
+
+def embed_missing(company_id: UUID | str) -> int:
+    """Embed this company's chunks that have no vector yet. Returns how many.
+
+    Safe to repeat, and safe to interrupt: what is not done stays findable by
+    full text and is picked up next time.
+    """
+    done = 0
+    while True:
+        with tenant(company_id) as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, content FROM chunks WHERE embedding IS NULL LIMIT %s", (EMBED_BATCH,)
+            )
+            rows = cur.fetchall()
+        vectors = embed([r["content"] for r in rows])
+        if not vectors:
+            return done
+        with tenant(company_id) as conn, conn.cursor() as cur:
+            cur.executemany(
+                "UPDATE chunks SET embedding = %s::vector WHERE id = %s",
+                [(to_vector(v), r["id"]) for v, r in zip(vectors, rows, strict=True)],
+            )
+        done += len(rows)
+
+
+def _embed_quietly(company_id: UUID | str) -> None:
+    try:
+        if vector_ready():
+            embed_missing(company_id)
+    except Exception:
+        log.exception("chunks not embedded; they are still found by full text")
+
+
+def embed_soon(company_id: UUID | str) -> None:
+    """Embed new chunks in the background, so an upload answers at once.
+
+    A long specification takes a minute or more; until it is done, its chunks
+    are found by words alone.
+    """
+    from app import embeddings
+
+    if embeddings.available():
+        _embedder.submit(_embed_quietly, company_id)
