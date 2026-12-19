@@ -334,8 +334,9 @@ def default_checkpointer():
         pool = ConnectionPool(
             get_settings().database_url,
             min_size=1,
-            max_size=5,
+            max_size=2,
             open=True,
+            check=ConnectionPool.check_connection,
             kwargs={"autocommit": True, "row_factory": dict_row},
         )
         saver = PostgresSaver(pool)

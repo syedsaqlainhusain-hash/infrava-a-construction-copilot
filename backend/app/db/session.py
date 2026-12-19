@@ -46,8 +46,12 @@ def get_pool() -> ConnectionPool:
         _pool = ConnectionPool(
             settings.database_url,
             min_size=1,
-            max_size=10,
+            max_size=settings.db_pool_size,
             open=True,
+            # A laptop that slept, or a pooler that restarted, leaves dead
+            # connections behind; without this the next request (or the next
+            # message to the bot) fails on one.
+            check=ConnectionPool.check_connection,
             # dict rows: columns are read by name, so adding a column cannot
             # silently shift what a caller thinks it is reading.
             kwargs={"row_factory": dict_row},
