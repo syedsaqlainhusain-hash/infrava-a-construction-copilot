@@ -12,6 +12,13 @@ Infrava is an agentic AI copilot for construction companies. A team of AI agents
 | **Daily Site Report** | Turns voice notes, photos and messages from site into the company's daily progress report, compared with plan |
 | **Material Reconciliation** | Compares material issued (cement, steel, sand, aggregate) with what the work done should have consumed, and flags unusual wastage |
 
+Around the agents:
+
+- **Approvals** on the web or by a button in Telegram. The approved report is emailed as text and PDF.
+- **Reminders** at 5:30 pm for a missing labour count or weather, and at 9 pm for a report nobody has approved.
+- **Search by meaning**, so a question in Hindi finds a clause written in English.
+- **Corrections** that keep the original entry, the change and the reason.
+
 A **Coordinator** routes every incoming message to the right agent. Agents draft; people approve. All quantities and costs are calculated in Python, never by the language model.
 
 ## Stack (open-source first)
