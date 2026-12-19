@@ -1,5 +1,6 @@
 """Settings loaded from the environment / .env file."""
 
+from datetime import time
 from functools import lru_cache
 from pathlib import Path
 
@@ -35,6 +36,12 @@ class Settings(BaseSettings):
 
     # Data
     database_url: str = "postgresql://infrava:infrava@localhost:5432/infrava"
+    # Where the tests run (they append _test). Set once DATABASE_URL is hosted:
+    # tests only ever run against a database on this machine.
+    test_database_url: str = ""
+    # Connections each process may hold open. Supabase's session pooler allows
+    # about 15 in all, shared by the API, the bot and any script.
+    db_pool_size: int = 4
     valkey_url: str = "redis://localhost:6379/0"
 
     # Session tokens. No default: an empty secret disables sign-in rather than
@@ -68,6 +75,12 @@ class Settings(BaseSettings):
     # swapped for object storage later without rewriting every row.
     storage_dir: str = "./var/documents"
 
+    # Semantic search: bge-m3, run locally (app/embeddings.py). Works once the
+    # model is fetched (scripts/setup_embeddings.py) and the database has
+    # pgvector; otherwise search uses full text only.
+    semantic_search: bool = True
+    embedding_model_dir: str = "./var/models/bge-m3"
+
     # WhatsApp Cloud API
     whatsapp_token: str = ""
     whatsapp_phone_number_id: str = ""
@@ -79,6 +92,9 @@ class Settings(BaseSettings):
     # Telegram bot (from @BotFather). Run it with `python -m scripts.telegram_bot`.
     telegram_bot_token: str = ""
     telegram_api_base: str = "https://api.telegram.org"
+    # Reminders the bot sends, in site time (app/reminders.py).
+    remind_missing_at: time = time(17, 30)
+    remind_approval_at: time = time(21, 0)
 
     # Email, for sending approved reports. Empty host = email is off, and an
     # approved report stays "approved" rather than pretending to be sent.
