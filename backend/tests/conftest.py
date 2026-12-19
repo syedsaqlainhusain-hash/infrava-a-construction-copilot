@@ -30,14 +30,35 @@ for _name in (
     "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY",
 ):
     os.environ[_name] = ""
+# Results must not depend on whether a 570 MB model happens to be on this machine.
+os.environ["SEMANTIC_SEARCH"] = "false"
 
 from app.config import get_settings
 
 
 def _redirect_to_test_database() -> str | None:
-    """Point DATABASE_URL at <database>_test. Returns the admin URL, or None."""
-    base_url = get_settings().database_url
+    """Point DATABASE_URL at <database>_test. Returns the admin URL, or None.
+
+    TEST_DATABASE_URL, when set, is the base instead of DATABASE_URL: once the
+    app's own database is hosted (Supabase), tests keep running on the local
+    server. And whatever the base, the suite only ever touches a database on
+    this machine -- it creates and empties databases, which must never happen
+    to a hosted one.
+    """
+    from urllib.parse import urlparse
+
+    settings = get_settings()
+    base_url = settings.test_database_url or settings.database_url
+    host = urlparse(base_url).hostname or "localhost"
+    if host not in ("localhost", "127.0.0.1", "::1"):
+        raise pytest.UsageError(
+            f"Tests only run against a local database, and {host} is not one. "
+            "Set TEST_DATABASE_URL in .env to the local server, e.g. "
+            "postgresql://infrava:infrava@localhost:5432/infrava"
+        )
     if base_url.endswith("_test"):
+        os.environ["DATABASE_URL"] = base_url
+        get_settings.cache_clear()
         return None  # Already a test database; leave it alone.
 
     base, _, name = base_url.rpartition("/")
