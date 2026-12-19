@@ -12,10 +12,14 @@ visitors get when they sign up.
 
 from __future__ import annotations
 
+from app.agents.graph import close_checkpointer
+from app.agents.site_report import site_date
 from app.auth import register_user
 from app.db.provision import create_company, create_project
 from app.db.session import close_pool, connection, tenant
-from app.demo import seed_documents, seed_norms
+from app.demo import seed_activity, seed_documents, seed_norms
+from app.ingest.store import embed_missing
+from app.tools.search import vector_ready
 
 EMAIL = "ananya@shreeji.in"
 PASSWORD = "site-office-2026"
@@ -45,9 +49,19 @@ def main() -> None:
         print(f"created company {company_id} and user {EMAIL}")
 
     seed_documents(company_id, project_id)
+    if vector_ready():
+        embed_missing(company_id)
     print("  specification and drawing S-204 rev C: indexed")
     seed_norms(company_id, project_id)
     print("  demo consumption norms: set (labelled DEMO VALUE)")
+    with tenant(company_id) as conn, conn.cursor() as cur:
+        cur.execute("SELECT 1 FROM site_updates WHERE project_id = %s LIMIT 1", (project_id,))
+        used = cur.fetchone() is not None
+    if used:
+        print("  sample site updates: skipped, this project already has updates")
+    else:
+        seed_activity(company_id, project_id, PROJECT, site_date())
+        print("  two days of sample site updates, one report waiting for approval")
 
     print()
     print(f"project id : {project_id}")
@@ -58,4 +72,5 @@ if __name__ == "__main__":
     try:
         main()
     finally:
+        close_checkpointer()
         close_pool()
