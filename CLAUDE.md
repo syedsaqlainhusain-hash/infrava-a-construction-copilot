@@ -39,11 +39,12 @@ Before building an agent, read its section in `docs/mvp-blueprint.md` and follow
 docker compose up -d                 # Postgres + Valkey
 cd backend && pip install -e ".[dev]"
 python -m app.db.migrate             # apply the schema (idempotent)
-python -m scripts.seed_demo          # demo company, user and documents
+python -m scripts.seed_demo          # demo company, user, documents, sample updates
+python -m scripts.setup_embeddings   # fetch bge-m3 (570 MB) and index, once
 uvicorn app.main:app --reload        # API on :8000, docs at /docs
 python -m scripts.telegram_bot       # Telegram bot (one copy only)
 python -m scripts.set_phone <email> <mobile>   # lets someone link Telegram
-pytest                               # tests (own database, emptied per run)
+pytest                               # tests (local TEST_DATABASE_URL + _test, emptied per run)
 ruff check . && ruff format .        # lint and format
 ```
 
@@ -73,7 +74,9 @@ a supported configuration, not a broken one.
 - `backend/app/demo.py` — demo companies for visitors who sign up: sample data, limits, no email
 - `backend/app/agents/corrections.py` — correcting or excluding a wrong site update, with history
 - `backend/app/ingest/` — parse, chunk and store documents
-- `backend/app/tools/search.py` — hybrid retrieval, returns citable chunks
+- `backend/app/tools/search.py` — hybrid retrieval (words, identifiers, meaning), returns citable chunks
+- `backend/app/embeddings.py` — bge-m3 on the CPU via ONNX; reached only through `app.llm.embed`
+- `backend/app/tools/report_pdf.py` — the daily report's text laid out as a PDF (pure)
 - `backend/app/agents/documents.py` — Document Intelligence, with the citation check
 - `backend/app/tools/reports.py` — daily report maths (merge, total, compare with plan)
 - `backend/app/agents/site_report.py` — Daily Site Report: record, extract, redraft
@@ -81,7 +84,8 @@ a supported configuration, not a broken one.
 - `backend/app/tools/reconciliation.py` — reconciliation over recorded data: units, norms, stock (pure)
 - `backend/app/agents/materials.py` — Material Reconciliation agent: load, reconcile, store run, render
 - `backend/app/permissions.py` — roles per project; who may approve, plan, enter store data
-- `backend/app/delivery.py` — emails an approved report; the only outbound path
+- `backend/app/delivery.py` — emails an approved report; the only outbound path; picks approved text or draft for the PDF
+- `backend/app/reminders.py` — Telegram reminders, sent by the bot process
 - `backend/app/channels/conversation.py` — the conversation itself: project, voice, photos, commands, approvals
 - `backend/app/channels/telegram_flow.py`, `whatsapp_flow.py` — who is writing on each app; Telegram linking and buttons
 - `backend/app/integrations/` — Telegram, WhatsApp Cloud API, SMTP, Langfuse clients (off until configured)
@@ -144,6 +148,17 @@ when Postgres is up):
   counts or issues less returns. Exact matching on activity names and aliases,
   exact unit handling (no bag->kg), gaps named rather than filled. Runs are
   stored. A material question in chat or WhatsApp runs it; no model call.
+- **PDF report.** `GET /projects/{id}/reports/{date}/pdf`, attached to the
+  approval email, and `pdf` in the Telegram chat. Made from the approved text,
+  never recomputed; anything unapproved is marked DRAFT on every page. Latin and
+  Devanagari.
+- **Reminders.** 5:30 pm to site engineers (no update, no labour count, no
+  weather), 9 pm to approvers (waiting, or never submitted). At most one of each
+  per person, project and day (`reminders_sent`). They only ask. Off per person
+  (`reminders off`) or per project (`PATCH /projects/{id}`, `reminders`).
+- **Semantic search.** bge-m3 vectors merged with full text by rank; a Hindi
+  question finds an English clause. Falls back to full text without the model or
+  without pgvector (as in the local test database).
 - **Telegram (the live site channel since 2026-12-18).** Long polling, so no
   public address is needed. A person links once by sharing their own number,
   which must be on their profile; removing it there ends access. Private chats
@@ -153,14 +168,22 @@ when Postgres is up):
   transcribed -> same workflow as the web -> reply sent. Commands in code:
   `project`, `approvals`, `approve 1`, `reject 1 reason`, `help`.
 - **Overview, integrations.** `/projects/{id}/overview` computes the dashboard;
+  The web app's Overview page shows it.
   `/integrations` shows which services are configured, never their keys.
   Model calls are traced to Langfuse when configured.
+- **Database: Supabase, Mumbai (ap-south-1), since 2026-12-20.** The app logs in
+  as `infrava_app` (no superuser, no RLS bypass), made by
+  `scripts/create_app_role.py` through the session pooler (port 5432; the user
+  name carries the `.<project ref>` suffix). pgvector is enabled there. The
+  Supabase API roles (`anon`, `authenticated`) have no grants on any table.
+  Tests never touch it: they use `TEST_DATABASE_URL` (local) and refuse a
+  non-local host.
 
-Not built yet: semantic search (needs pgvector + bge-m3 embeddings), reading
+Not built yet: reading
 challan photos (needs the vision model), Celery workers (webhook work runs in
 FastAPI background tasks), WhatsApp template messages for sending reports
-outside the 24-hour window, editing a draft during approval, reminders.
+outside the 24-hour window, editing a draft during approval, and the Materials
+page of the web app on recorded data (it still shows a worked example).
 
-Next: point the frontend's Overview at `/overview`; move to Supabase (Mumbai)
-with `scripts/create_app_role.py`; embeddings once pgvector is available.
+Next: hosting (API and bot on Railway, web app on Vercel).
 
